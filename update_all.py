@@ -63,12 +63,18 @@ def calc_atr(h, l, c, period=14):
     fb = float((h - l).iloc[-1]) if len(h) else 0.0
     return float(v) if pd.notna(v) else (fb if pd.notna(fb) else 0.0)
 
-def kernel_reg(prices, h=8.0, r=8.0):
+def kernel_reg(prices, h=14.0, r=8.0):
+    h = 14.0
     y = np.asarray(prices, dtype=float)[-120:]
-    idx = np.arange(len(y), dtype=float)
-    diff = idx[:, None] - idx[None, :]
-    w = (1.0 + (diff ** 2) / (2.0 * r * (h ** 2))) ** (-r)
-    return (w @ y) / w.sum(axis=1)
+    n = len(y)
+    lags = np.arange(n, dtype=float)
+    weights = (1.0 + (lags ** 2) / (2.0 * r * (h ** 2))) ** (-r)
+    out = np.empty(n, dtype=float)
+    for i in range(n):
+        w = weights[:i + 1]
+        out[i] = np.dot(w, y[i::-1]) / np.sum(w)
+    return out
+
 
 def analyze_mkr(cs, h=8.0):
     y = np.asarray(cs.dropna().values, dtype=float)
