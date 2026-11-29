@@ -64,16 +64,16 @@ def calc_atr(h, l, c, period=14):
     return float(v) if pd.notna(v) else (fb if pd.notna(fb) else 0.0)
 
 def kernel_reg(prices, h=14.0, r=8.0):
-    h = 14.0
     y = np.asarray(prices, dtype=float)[-120:]
     n = len(y)
-    lags = np.arange(n, dtype=float)
-    weights = (1.0 + (lags ** 2) / (2.0 * r * (h ** 2))) ** (-r)
+    lags = np.arange(n, dtype=float) / 14.0
+    weights = np.exp(-0.5 * (lags ** 2))
     out = np.empty(n, dtype=float)
     for i in range(n):
         w = weights[:i + 1]
         out[i] = np.dot(w, y[i::-1]) / np.sum(w)
     return out
+
 
 
 def analyze_mkr(cs, h=8.0):
