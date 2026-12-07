@@ -321,7 +321,8 @@ $("setup").onclick=e=>{const d=e.target.dataset;if(d.sut){setupType=d.sut;render
 
 function render(){
   if(mode==="rotation")return renderRotation();if(mode==="trend")return renderTrend();if(mode==="sahil")return renderSahil();if(mode==="setup")return renderSetup();if(mode==="watchlist")return renderWatchlistTab();if(mode==="fpi")return renderF();
-  hideAll("grid");const g={};rows.forEach(r=>{if((cap==="All"||r.Cap===cap)&&!isNaN(r[period])&&r.Industry!=="Others")(g[r.Industry]??=[]).push(r);});
+  hideAll("grid");const capRows=rows.filter(r=>(cap==="All"||r.Cap===cap)&&!isNaN(r[period]));const g={};capRows.forEach(r=>{if(r.Industry!=="Others")(g[r.Industry]??=[]).push(r);});
+  
   const secs=Object.entries(g).filter(([,v])=>v.length>=(cap==="All"?3:2)).map(([n,v])=>[n,v,avg(v.map(x=>x[period]))]).sort((a,b)=>a[2]-b[2]);
   const all=view==="all",neg=secs.filter(x=>x[2]<0),pos=secs.filter(x=>x[2]>=0).reverse(),O=all?neg:secs.slice(0,5),I=all?pos:secs.slice(-5).reverse();
   $("out").innerHTML=O.map(([n,v],i)=>card(i+1,n,v,false)).join("")||"<div class='note'>None</div>";
