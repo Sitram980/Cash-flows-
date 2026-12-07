@@ -1,5 +1,6 @@
 import os
 import io
+import time
 import datetime as dt
 import requests
 import numpy as np
@@ -39,6 +40,101 @@ CANON_MAP = {
     "Forest Materials": "Forest Materials",
 }
 
+BSE_SECTOR_MAP = {
+    "bank": "Financial Services",
+    "finance": "Financial Services",
+    "financial": "Financial Services",
+    "nbfc": "Financial Services",
+    "insurance": "Financial Services",
+    "broking": "Financial Services",
+    "investment": "Financial Services",
+    "software": "Information Technology",
+    "it ": "Information Technology",
+    "computer": "Information Technology",
+    "pharma": "Healthcare",
+    "hospital": "Healthcare",
+    "healthcare": "Healthcare",
+    "medical": "Healthcare",
+    "auto": "Automobile and Auto Components",
+    "tyre": "Automobile and Auto Components",
+    "fmcg": "Fast Moving Consumer Goods",
+    "food": "Fast Moving Consumer Goods",
+    "beverage": "Fast Moving Consumer Goods",
+    "sugar": "Fast Moving Consumer Goods",
+    "tea": "Fast Moving Consumer Goods",
+    "tobacco": "Fast Moving Consumer Goods",
+    "personal care": "Fast Moving Consumer Goods",
+    "oil": "Oil, Gas & Consumable Fuels",
+    "gas": "Oil, Gas & Consumable Fuels",
+    "petro": "Oil, Gas & Consumable Fuels",
+    "refiner": "Oil, Gas & Consumable Fuels",
+    "coal": "Oil, Gas & Consumable Fuels",
+    "capital goods": "Capital Goods",
+    "engineering": "Capital Goods",
+    "electrical": "Capital Goods",
+    "electronic": "Capital Goods",
+    "industrial": "Capital Goods",
+    "defence": "Capital Goods",
+    "aerospace": "Capital Goods",
+    "cable": "Capital Goods",
+    "pump": "Capital Goods",
+    "metal": "Metals & Mining",
+    "steel": "Metals & Mining",
+    "iron": "Metals & Mining",
+    "aluminium": "Metals & Mining",
+    "copper": "Metals & Mining",
+    "zinc": "Metals & Mining",
+    "mining": "Metals & Mining",
+    "consumer durable": "Consumer Durables",
+    "appliance": "Consumer Durables",
+    "jewel": "Consumer Durables",
+    "footwear": "Consumer Durables",
+    "hotel": "Consumer Services",
+    "retail": "Consumer Services",
+    "restaurant": "Consumer Services",
+    "tourism": "Consumer Services",
+    "education": "Consumer Services",
+    "power": "Power",
+    "electric": "Power",
+    "solar": "Power",
+    "energy": "Power",
+    "construction": "Construction",
+    "infra": "Construction",
+    "cement": "Construction Materials",
+    "ceramic": "Construction Materials",
+    "glass": "Construction Materials",
+    "building": "Construction Materials",
+    "chemical": "Chemicals",
+    "fertilizer": "Chemicals",
+    "agro": "Chemicals",
+    "pesticide": "Chemicals",
+    "dye": "Chemicals",
+    "plastic": "Chemicals",
+    "polymer": "Chemicals",
+    "telecom": "Telecommunication",
+    "realty": "Realty",
+    "real estate": "Realty",
+    "housing": "Realty",
+    "logistic": "Services",
+    "transport": "Services",
+    "shipping": "Services",
+    "aviation": "Services",
+    "port": "Services",
+    "textile": "Textiles",
+    "garment": "Textiles",
+    "apparel": "Textiles",
+    "yarn": "Textiles",
+    "fabric": "Textiles",
+    "media": "Media, Entertainment & Publication",
+    "entertainment": "Media, Entertainment & Publication",
+    "broadcast": "Media, Entertainment & Publication",
+    "print": "Media, Entertainment & Publication",
+    "paper": "Forest Materials",
+    "wood": "Forest Materials",
+    "plywood": "Forest Materials",
+    "diversified": "Diversified",
+}
+
 def canon_ind(val):
     s = str(val or "").strip()
     if not s or s.lower() == "nan":
@@ -47,6 +143,10 @@ def canon_ind(val):
     for k, v in CANON_MAP.items():
         if k.replace(",", "").lower() == clean.lower():
             return v
+    low = s.lower()
+    for kw, sec in BSE_SECTOR_MAP.items():
+        if kw in low:
+            return sec
     return s
 
 def fetch_text(url, timeout=20):
@@ -183,11 +283,16 @@ def get_all_universe(ind_map, bhav_syms):
                 scd = str(it.get("SCRIP_CD", "")).strip()
                 sid = str(it.get("scrip_id", "")).strip().upper()
                 grp = str(it.get("GROUP", "")).strip().upper()
+                ind_raw = it.get("INDUSTRY", "")
+                if ind_raw:
+                    mapped_sec = canon_ind(ind_raw)
+                    if mapped_sec != "Others":
+                        if sid and sid not in ind_map:
+                            ind_map[sid] = mapped_sec
+                        if scd.isdigit() and f"{scd}.BO" not in ind_map:
+                            ind_map[f"{scd}.BO"] = mapped_sec
                 if scd.isdigit() and grp in ("A", "B") and sid not in nse_syms:
-                    tk = f"{scd}.BO"
-                    bse_tickers.add(tk)
-                    if it.get("INDUSTRY") and tk not in ind_map:
-                        ind_map[tk] = canon_ind(it.get("INDUSTRY"))
+                    bse_tickers.add(f"{scd}.BO")
     except Exception:
         pass
 
@@ -221,12 +326,12 @@ def get_all_universe(ind_map, bhav_syms):
 
     clean_nse = sorted([s for s in nse_syms if s and not s.startswith("NIFTY") and not s.endswith(".BO") and len(s) <= 20])
     tickers = [f"{s}.NS" for s in clean_nse] + sorted(bse_tickers)
-    print(f"Combined NSE ({len(clean_nse)}) + BSE ({len(bse_tickers)}) = {len(tickers)} tickers")
+    print(f"Combined NSE ({len(clean_nse)}) + BSE ({len(bse_tickers)}) = {len(tickers)} tickers | Sectors mapped: {len(ind_map)}")
     return tickers
 
 # --- EXACT PRESERVED MKR SETTING: Causal Gaussian (h=14.0, Non-repainting) ---
 def kernel_reg(prices, h=14.0, r=8.0):
-    y = np.asarray(prices, dtype=float)[-120:]
+    y = np.asarray(prices, dtype=float).ravel()[-120:]
     n = len(y)
     lags = np.arange(n, dtype=float) / 14.0
     weights = np.exp(-0.5 * (lags ** 2))
@@ -237,34 +342,37 @@ def kernel_reg(prices, h=14.0, r=8.0):
     return out
 
 def analyze_mkr(closes):
+    closes = np.asarray(closes, dtype=float).ravel()
     if len(closes) < 30:
         return "SELL", "", "", "", "", np.nan, np.nan, np.nan
     line = kernel_reg(closes, h=14.0)
-    sig = "BUY" if (line[-1] - line[-2]) >= 0 else "SELL"
+    c_tail = closes[-len(line):]
+    sig = "BUY" if float(line[-1] - line[-2]) >= 0 else "SELL"
     turn_ago = 0
     for k in range(len(line) - 2, 0, -1):
-        s_prev = line[k] - line[k - 1]
+        s_prev = float(line[k] - line[k - 1])
         if (sig == "BUY" and s_prev < 0) or (sig == "SELL" and s_prev >= 0):
             break
         turn_ago += 1
     cross_dir, cross_ago = "", ""
-    for k in range(len(closes) - 1, max(0, len(closes) - 15), -1):
-        if closes[k] > line[k] and closes[k - 1] <= line[k - 1]:
-            cross_dir, cross_ago = "UP", len(closes) - 1 - k
+    for k in range(len(line) - 1, max(0, len(line) - 15), -1):
+        if c_tail[k] > line[k] and c_tail[k - 1] <= line[k - 1]:
+            cross_dir, cross_ago = "UP", len(line) - 1 - k
             break
-        if closes[k] < line[k] and closes[k - 1] >= line[k - 1]:
-            cross_dir, cross_ago = "DN", len(closes) - 1 - k
+        if c_tail[k] < line[k] and c_tail[k - 1] >= line[k - 1]:
+            cross_dir, cross_ago = "DN", len(line) - 1 - k
             break
     fresh = "Y" if (turn_ago <= 2 or (cross_ago != "" and cross_ago <= 2)) else ""
-    resid = closes[-30:] - line[-30:]
+    resid = c_tail[-30:] - line[-30:]
     std = float(np.std(resid)) if len(resid) >= 5 else 0.0
     mid = round(float(line[-1]), 2)
     return sig, fresh, turn_ago, cross_dir, cross_ago, mid, round(mid + 2.0 * std, 2), round(max(0.0, mid - 2.0 * std), 2)
 
 def calc_rsi(series, period=14):
-    if len(series) < period + 2:
+    arr = np.asarray(series, dtype=float).ravel()
+    if len(arr) < period + 2:
         return np.nan
-    delta = pd.Series(series).diff()
+    delta = pd.Series(arr).diff()
     gain = delta.clip(lower=0)
     loss = -delta.clip(upper=0)
     avg_gain = gain.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
@@ -274,6 +382,9 @@ def calc_rsi(series, period=14):
     return round(float(val), 1) if pd.notna(val) else np.nan
 
 def calc_sahil(closes, highs, lows):
+    closes = np.asarray(closes, dtype=float).ravel()
+    highs = np.asarray(highs, dtype=float).ravel()
+    lows = np.asarray(lows, dtype=float).ravel()
     if len(closes) < 60:
         return "", "", "", ""
     state, last_change, bo_lvl, tsl_lvl = "", 999, "", ""
@@ -294,6 +405,10 @@ def calc_sahil(closes, highs, lows):
     return state, (last_change if last_change < 999 else ""), bo_lvl, tsl_lvl
 
 def calc_vcp(closes, highs, lows, vols):
+    closes = np.asarray(closes, dtype=float).ravel()
+    highs = np.asarray(highs, dtype=float).ravel()
+    lows = np.asarray(lows, dtype=float).ravel()
+    vols = np.asarray(vols, dtype=float).ravel()
     if len(closes) < 160:
         return "N", ""
     c_now = float(closes[-1])
@@ -311,6 +426,8 @@ def calc_vcp(closes, highs, lows, vols):
     return "N", ""
 
 def calc_ema100_cross(closes, vols, rsi_d):
+    closes = np.asarray(closes, dtype=float).ravel()
+    vols = np.asarray(vols, dtype=float).ravel()
     if len(closes) < 105:
         return "", "", ""
     ema100 = pd.Series(closes).ewm(span=100, adjust=False).mean().to_numpy()
@@ -330,6 +447,11 @@ def calc_ema100_cross(closes, vols, rsi_d):
     return "", "", vol_ratio_today
 
 def calc_pocket_pivot_20_50(opens, closes, highs, lows, vols):
+    opens = np.asarray(opens, dtype=float).ravel()
+    closes = np.asarray(closes, dtype=float).ravel()
+    highs = np.asarray(highs, dtype=float).ravel()
+    lows = np.asarray(lows, dtype=float).ravel()
+    vols = np.asarray(vols, dtype=float).ravel()
     if len(closes) < 55:
         return "N", ""
     c_now, c_prev, o_now, v_now = float(closes[-1]), float(closes[-2]), float(opens[-1]), float(vols[-1])
@@ -354,9 +476,21 @@ def calc_pocket_pivot_20_50(opens, closes, highs, lows, vols):
     return "N", ""
 
 def pct_ret(closes, bars):
+    closes = np.asarray(closes, dtype=float).ravel()
     if len(closes) <= bars or closes[-1 - bars] <= 0:
         return np.nan
     return round((float(closes[-1]) / float(closes[-1 - bars]) - 1.0) * 100.0, 2)
+
+def extract_ticker_df(data, tk):
+    if not isinstance(data.columns, pd.MultiIndex):
+        return data
+    lvl0 = data.columns.get_level_values(0)
+    lvl1 = data.columns.get_level_values(1)
+    if tk in lvl0:
+        return data[tk]
+    if tk in lvl1:
+        return data.xs(tk, axis=1, level=1)
+    return None
 
 def main():
     ind_map, cap_map = get_sector_and_cap_maps()
@@ -369,12 +503,12 @@ def main():
         if bdf is None or bdf.empty:
             bdf = yf.download("^NSEI", period="18mo", interval="1d", auto_adjust=True, progress=False)
         if bdf is not None and not bdf.empty:
-            bc = bdf["Close"].squeeze().dropna().to_numpy(dtype=float)
+            bc = np.asarray(bdf["Close"].dropna(), dtype=float).ravel()
             bench_row = {"Symbol": "NIFTY 500", "Industry": "Benchmark", "Cap": "", "Price": round(float(bc[-1]), 2), "1W": pct_ret(bc, 5), "1M": pct_ret(bc, 21), "3M": pct_ret(bc, 63), "6M": pct_ret(bc, 126)}
     except Exception as e:
         print("Benchmark warning:", e)
 
-    CHUNK = 250
+    CHUNK = 150
     raw_records = []
     for start in range(0, len(tickers), CHUNK):
         batch = tickers[start : start + CHUNK]
@@ -387,19 +521,24 @@ def main():
         if data is None or data.empty:
             continue
 
-        is_multi = isinstance(data.columns, pd.MultiIndex)
         for tk in batch:
             try:
-                sub = data[tk] if is_multi else data
+                sub = extract_ticker_df(data, tk)
+                if sub is None or sub.empty or "Close" not in sub.columns:
+                    continue
                 sub = sub.dropna(subset=["Close"])
                 if len(sub) < 60:
                     continue
+                sub = sub.copy()
                 sub.index = pd.to_datetime(sub.index)
-                closes = sub["Close"].to_numpy(dtype=float)
-                opens = sub["Open"].to_numpy(dtype=float)
-                highs = sub["High"].to_numpy(dtype=float)
-                lows = sub["Low"].to_numpy(dtype=float)
-                vols = sub["Volume"].fillna(0).to_numpy(dtype=float)
+                if sub.index.tz is not None:
+                    sub.index = sub.index.tz_localize(None)
+
+                closes = np.asarray(sub["Close"], dtype=float).ravel()
+                opens = np.asarray(sub["Open"], dtype=float).ravel()
+                highs = np.asarray(sub["High"], dtype=float).ravel()
+                lows = np.asarray(sub["Low"], dtype=float).ravel()
+                vols = np.asarray(sub["Volume"].fillna(0), dtype=float).ravel()
                 if np.mean(vols[-20:]) < 100 or closes[-1] <= 0:
                     continue
 
@@ -409,10 +548,10 @@ def main():
                     continue
 
                 w_sub = sub.resample("W-FRI").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna(subset=["Close"])
-                w_closes = w_sub["Close"].to_numpy(dtype=float)
-                w_highs = w_sub["High"].to_numpy(dtype=float)
-                w_lows = w_sub["Low"].to_numpy(dtype=float)
-                m_closes = sub["Close"].groupby(sub.index.to_period("M")).last().dropna().to_numpy(dtype=float)
+                w_closes = np.asarray(w_sub["Close"], dtype=float).ravel()
+                w_highs = np.asarray(w_sub["High"], dtype=float).ravel()
+                w_lows = np.asarray(w_sub["Low"], dtype=float).ravel()
+                m_closes = np.asarray(sub["Close"].groupby(sub.index.to_period("M")).last().dropna(), dtype=float).ravel()
 
                 d_sig, d_fresh, d_tago, d_xdir, d_xago, d_mid, d_up, d_lo = analyze_mkr(closes)
                 w_sig, w_fresh, w_tago, w_xdir, w_xago, _, _, _ = analyze_mkr(w_closes)
