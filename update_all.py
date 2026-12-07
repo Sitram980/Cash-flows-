@@ -1,68 +1,238 @@
-import os, io
-from datetime import datetime, timedelta, timezone
+import os
+import io
+import time
+import json
+import datetime as dt
+import requests
 import numpy as np
 import pandas as pd
-import requests
 import yfinance as yf
 
-IST = timezone(timedelta(hours=5, minutes=30))
-NOW_IST = datetime.now(IST)
-
-NSDL_SECTORS = {
-    "Automobile and Auto Components", "Capital Goods", "Chemicals", "Construction",
-    "Construction Materials", "Consumer Durables", "Consumer Services", "Diversified",
-    "Fast Moving Consumer Goods", "Financial Services", "Forest Materials", "Healthcare",
-    "Information Technology", "Media, Entertainment & Publication", "Metals & Mining",
-    "Oil, Gas & Consumable Fuels", "Power", "Realty", "Services", "Telecommunication",
-    "Textiles", "Utilities"
+HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    "Accept": "text/csv,application/json,text/plain,*/*",
+    "Referer": "https://www.nseindia.com/",
 }
 
-SECTOR_MAP = {
-    "automobile": "Automobile and Auto Components", "auto": "Automobile and Auto Components",
-    "capital goods": "Capital Goods", "industrials": "Capital Goods",
-    "chemicals": "Chemicals", "construction materials": "Construction Materials",
-    "construction": "Construction", "basic materials": "Metals & Mining",
-    "consumer durables": "Consumer Durables", "consumer cyclical": "Consumer Durables",
-    "consumer services": "Consumer Services", "diversified": "Diversified",
-    "fast moving consumer goods": "Fast Moving Consumer Goods", "fmcg": "Fast Moving Consumer Goods",
-    "consumer defensive": "Fast Moving Consumer Goods", "financial": "Financial Services",
-    "forest": "Forest Materials", "healthcare": "Healthcare", "health care": "Healthcare",
-    "information technology": "Information Technology", "technology": "Information Technology",
-    "media": "Media, Entertainment & Publication", "communication": "Telecommunication",
-    "metals": "Metals & Mining", "oil, gas & consumable fuels": "Oil, Gas & Consumable Fuels",
-    "oil gas": "Oil, Gas & Consumable Fuels", "energy": "Oil, Gas & Consumable Fuels",
-    "power": "Power", "utilities": "Utilities", "realty": "Realty", "real estate": "Realty",
-    "services": "Services", "telecommunication": "Telecommunication", "telecom": "Telecommunication",
-    "textiles": "Textiles"
+CANON_MAP = {
+    "Financial Services": "Financial Services",
+    "Information Technology": "Information Technology",
+    "Healthcare": "Healthcare",
+    "Automobile and Auto Components": "Automobile and Auto Components",
+    "Fast Moving Consumer Goods": "Fast Moving Consumer Goods",
+    "Oil Gas & Consumable Fuels": "Oil, Gas & Consumable Fuels",
+    "Oil, Gas & Consumable Fuels": "Oil, Gas & Consumable Fuels",
+    "Capital Goods": "Capital Goods",
+    "Metals & Mining": "Metals & Mining",
+    "Consumer Durables": "Consumer Durables",
+    "Consumer Services": "Consumer Services",
+    "Power": "Power",
+    "Construction": "Construction",
+    "Construction Materials": "Construction Materials",
+    "Chemicals": "Chemicals",
+    "Telecommunication": "Telecommunication",
+    "Realty": "Realty",
+    "Services": "Services",
+    "Textiles": "Textiles",
+    "Media Entertainment & Publication": "Media, Entertainment & Publication",
+    "Media, Entertainment & Publication": "Media, Entertainment & Publication",
+    "Diversified": "Diversified",
+    "Utilities": "Utilities",
+    "Forest Materials": "Forest Materials",
 }
 
-def map_sector(raw):
-    s = str(raw or "").strip()
-    if s in NSDL_SECTORS:
-        return s
-    k = s.lower().replace(",", "")
-    for pat, target in SECTOR_MAP.items():
-        if pat.replace(",", "") in k:
-            return target
-    return "Diversified"
+def canon_ind(val):
+    s = str(val or "").strip()
+    if not s or s.lower() == "nan":
+        return "Others"
+    clean = s.replace(",", "")
+    for k, v in CANON_MAP.items():
+        if k.replace(",", "").lower() == clean.lower():
+            return v
+    return s
 
-def calc_rsi(s, period=14):
-    if s is None or len(s) < period + 2:
-        return np.nan
-    d = s.diff()
-    ag = d.clip(lower=0.0).ewm(alpha=1.0/period, min_periods=period, adjust=False).mean()
-    al = (-d.clip(upper=0.0)).ewm(alpha=1.0/period, min_periods=period, adjust=False).mean()
-    rsi = 100.0 - (100.0 / (1.0 + ag / al.replace(0.0, np.nan)))
-    v = rsi.iloc[-1]
-    return round(float(v), 1) if pd.notna(v) else np.nan
+def fetch_text(url, timeout=20):
+    sess = requests.Session()
+    try:
+        sess.get("https://www.nseindia.com", headers=HEADERS, timeout=10)
+    except Exception:
+        pass
+    r = sess.get(url, headers=HEADERS, timeout=timeout)
+    r.raise_for_status()
+    return r.text
 
-def calc_atr(h, l, c, period=14):
-    pc = c.shift(1)
-    tr = pd.concat([h - l, (h - pc).abs(), (l - pc).abs()], axis=1).max(axis=1)
-    v = tr.ewm(alpha=1.0/period, min_periods=period, adjust=False).mean().iloc[-1]
-    fb = float((h - l).iloc[-1]) if len(h) else 0.0
-    return float(v) if pd.notna(v) else (fb if pd.notna(fb) else 0.0)
+def get_sector_and_cap_maps():
+    ind_map = {}
+    cap_map = {}
 
+    if os.path.exists("flow.csv"):
+        try:
+            old = pd.read_csv("flow.csv")
+            for _, row in old.iterrows():
+                sym = str(row.get("Symbol", "")).strip().upper()
+                ind = str(row.get("Industry", "")).strip()
+                cp = str(row.get("Cap", "")).strip()
+                if sym and ind and ind.lower() != "nan" and ind != "Others":
+                    ind_map[sym] = canon_ind(ind)
+                if sym and cp and cp.lower() != "nan":
+                    cap_map[sym] = cp
+        except Exception:
+            pass
+
+    idx_sources = [
+        ("https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv", "Large"),
+        ("https://www.niftyindices.com/IndexConstituent/ind_niftymidcap150list.csv", "Mid"),
+        ("https://www.niftyindices.com/IndexConstituent/ind_niftysmallcap250list.csv", "Small"),
+        ("https://www.niftyindices.com/IndexConstituent/ind_niftymicrocap250_list.csv", "Micro"),
+        ("https://www.niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv", None),
+        ("https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv", None),
+    ]
+    for url, cap_label in idx_sources:
+        try:
+            txt = fetch_text(url, timeout=15)
+            df = pd.read_csv(io.StringIO(txt))
+            df.columns = [c.strip() for c in df.columns]
+            if "Symbol" in df.columns:
+                for _, row in df.iterrows():
+                    sym = str(row["Symbol"]).strip().upper()
+                    if not sym or sym == "NAN":
+                        continue
+                    if "Industry" in df.columns:
+                        ind = canon_ind(row["Industry"])
+                        if ind != "Others":
+                            ind_map[sym] = ind
+                    if cap_label and sym not in cap_map:
+                        cap_map[sym] = cap_label
+        except Exception:
+            continue
+
+    return ind_map, cap_map
+
+def fetch_nse_bhavcopy():
+    """Fetch latest NSE full bhavcopy for real Delivery % and active EQ/BE symbol list."""
+    deliv_map = {}
+    bhav_syms = []
+    sess = requests.Session()
+    try:
+        sess.get("https://www.nseindia.com", headers=HEADERS, timeout=10)
+    except Exception:
+        pass
+
+    today = dt.date.today()
+    for back in range(0, 8):
+        d = today - dt.timedelta(days=back)
+        if d.weekday() >= 5:
+            continue
+        ds = d.strftime("%d%m%Y")
+        url = f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{ds}.csv"
+        try:
+            r = sess.get(url, headers=HEADERS, timeout=15)
+            if r.status_code == 200 and "SYMBOL" in r.text[:200]:
+                df = pd.read_csv(io.StringIO(r.text))
+                df.columns = [c.strip() for c in df.columns]
+                if "SERIES" in df.columns:
+                    df = df[df["SERIES"].astype(str).str.strip().isin(["EQ", "BE"])]
+                for _, row in df.iterrows():
+                    sym = str(row.get("SYMBOL", "")).strip().upper()
+                    if not sym or sym == "NAN":
+                        continue
+                    bhav_syms.append(sym)
+                    dp = pd.to_numeric(str(row.get("DELIV_PER", "")).strip(), errors="coerce")
+                    if pd.notna(dp) and dp > 0:
+                        deliv_map[sym] = round(float(dp), 1)
+                if len(bhav_syms) > 500:
+                    print(f"Loaded NSE Bhavcopy ({ds}): {len(bhav_syms)} stocks, {len(deliv_map)} delivery records")
+                    break
+        except Exception:
+            continue
+    return bhav_syms, deliv_map
+
+def fetch_bse_exclusive_tickers(nse_syms, ind_map):
+    """Fetch BSE-exclusive active equities (not already listed on NSE) + extra_symbols.txt."""
+    bse_tickers = set()
+    bse_headers = {
+        "User-Agent": HEADERS["User-Agent"],
+        "Accept": "application/json, text/plain, */*",
+        "Referer": "https://www.bseindia.com/",
+        "Origin": "https://www.bseindia.com",
+    }
+    try:
+        url = "https://api.bseindia.com/BseIndiaAPI/api/ListofScripData/w?Group=&Scripcode=&industry=&segment=Equity&status=Active"
+        r = requests.get(url, headers=bse_headers, timeout=20)
+        if r.status_code == 200:
+            items = r.json()
+            for it in items:
+                scrip_cd = str(it.get("SCRIP_CD", "")).strip()
+                scrip_id = str(it.get("scrip_id", "")).strip().upper()
+                grp = str(it.get("GROUP", "")).strip().upper()
+                if scrip_cd.isdigit() and grp in ("A", "B", "T", "X", "XT"):
+                    if scrip_id and scrip_id in nse_syms:
+                        continue
+                    tk = f"{scrip_cd}.BO"
+                    bse_tickers.add(tk)
+                    ind_raw = it.get("INDUSTRY", "")
+                    if ind_raw and tk not in ind_map:
+                        ind_map[tk] = canon_ind(ind_raw)
+            print(f"BSE-exclusive active equities collected: {len(bse_tickers)}")
+    except Exception as e:
+        print(f"BSE API fallback used: {e}")
+
+    if os.path.exists("extra_symbols.txt"):
+        try:
+            with open("extra_symbols.txt", "r", encoding="utf-8") as f:
+                for line in f:
+                    raw = line.strip().upper()
+                    if not raw or raw.startswith("#"):
+                        continue
+                    if raw.startswith("BSE:"):
+                        raw = raw.split(":", 1)[1].strip() + ".BO"
+                    if raw.endswith(".BO"):
+                        bse_tickers.add(raw)
+                    elif raw.isdigit():
+                        bse_tickers.add(raw + ".BO")
+                    else:
+                        nse_syms.add(raw.replace(".NS", ""))
+        except Exception:
+            pass
+
+    if os.path.exists("flow.csv"):
+        try:
+            old = pd.read_csv("flow.csv")
+            for s in old["Symbol"].dropna().astype(str):
+                su = s.strip().upper()
+                if su.endswith(".BO"):
+                    bse_tickers.add(su)
+        except Exception:
+            pass
+
+    return sorted(bse_tickers)
+
+def get_all_universe(ind_map, bhav_syms):
+    """Combine all NSE EQ/BE stocks (2200+) + BSE-exclusive stocks."""
+    nse_syms = set(ind_map.keys()) | set(bhav_syms)
+
+    try:
+        txt = fetch_text("https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv", timeout=20)
+        df = pd.read_csv(io.StringIO(txt))
+        df.columns = [c.strip() for c in df.columns]
+        if "SYMBOL" in df.columns:
+            if "SERIES" in df.columns:
+                df = df[df["SERIES"].astype(str).str.strip().isin(["EQ", "BE"])]
+            for s in df["SYMBOL"].dropna().astype(str):
+                sym = s.strip().upper()
+                if sym and sym.isalnum():
+                    nse_syms.add(sym)
+        print(f"Total NSE equity symbols collected: {len(nse_syms)}")
+    except Exception as e:
+        print(f"EQUITY_L fallback used ({len(nse_syms)} symbols): {e}")
+
+    bse_tickers = fetch_bse_exclusive_tickers(nse_syms, ind_map)
+    clean_nse = sorted([s for s in nse_syms if s and not s.startswith("NIFTY") and not s.endswith(".BO") and len(s) <= 20])
+    tickers = [f"{s}.NS" for s in clean_nse] + bse_tickers
+    print(f"Combined NSE ({len(clean_nse)}) + BSE ({len(bse_tickers)}) = {len(tickers)} tickers")
+    return tickers
+
+# --- EXACT PRESERVED MKR SETTING: Causal Gaussian (h=14.0, Non-repainting) ---
 def kernel_reg(prices, h=14.0, r=8.0):
     y = np.asarray(prices, dtype=float)[-120:]
     n = len(y)
@@ -74,293 +244,335 @@ def kernel_reg(prices, h=14.0, r=8.0):
         out[i] = np.dot(w, y[i::-1]) / np.sum(w)
     return out
 
+def analyze_mkr(closes):
+    if len(closes) < 30:
+        return "SELL", "", "", "", "", np.nan, np.nan, np.nan
+    line = kernel_reg(closes, h=14.0)
+    slope_now = line[-1] - line[-2]
+    sig = "BUY" if slope_now >= 0 else "SELL"
 
-
-def analyze_mkr(cs, h=8.0):
-    y = np.asarray(cs.dropna().values, dtype=float)
-    if len(y) < 15:
-        return "SELL", "N", "", "", "", np.nan
-    yh = kernel_reg(y, h=h)
-    dirs = np.where(np.diff(yh) >= 0, "BUY", "SELL")
-    curr = str(dirs[-1])
-    tago = 0
-    for i in range(len(dirs) - 2, -1, -1):
-        if dirs[i] != curr:
+    turn_ago = 0
+    for k in range(len(line) - 2, 0, -1):
+        s_prev = line[k] - line[k - 1]
+        if (sig == "BUY" and s_prev < 0) or (sig == "SELL" and s_prev >= 0):
             break
-        tago += 1
-    if len(dirs) > 1 and all(d == curr for d in dirs):
-        tago = len(dirs) - 1
-    m = min(len(y), len(yh))
-    ab = y[-m:] > yh[-m:]
-    cdir, cago = "", ""
-    for k in range(m - 1, 0, -1):
-        if ab[k] != ab[k - 1]:
-            cdir, cago = ("UP" if ab[k] else "DN"), (m - 1) - k
+        turn_ago += 1
+
+    cross_dir = ""
+    cross_ago = ""
+    for k in range(len(closes) - 1, max(0, len(closes) - 15), -1):
+        if closes[k] > line[k] and closes[k - 1] <= line[k - 1]:
+            cross_dir = "UP"
+            cross_ago = len(closes) - 1 - k
             break
-    fresh = "Y" if (tago <= 3 or (cago != "" and cago <= 3)) else "N"
-    return curr, fresh, tago, cdir, cago, float(yh[-1])
+        if closes[k] < line[k] and closes[k - 1] >= line[k - 1]:
+            cross_dir = "DN"
+            cross_ago = len(closes) - 1 - k
+            break
 
-def analyze_sahil(hs, ls, cs, elen=55, xlen=20):
-    n = min(len(hs), len(ls), len(cs))
-    if n < elen + 2:
-        return "", "", "", ""
-    h = np.asarray(hs.values[-n:], dtype=float)
-    l = np.asarray(ls.values[-n:], dtype=float)
-    c = np.asarray(cs.values[-n:], dtype=float)
-    st, lbar, bo, tsl = "", -1, "", ""
-    for i in range(max(elen, n - 90), n):
-        hi55 = float(np.nanmax(h[i-elen:i]))
-        lo20 = float(np.nanmin(l[i-xlen:i]))
-        if np.isnan(hi55) or np.isnan(lo20) or np.isnan(c[i]):
-            continue
-        if c[i] > hi55:
-            if st != "BUY":
-                st, lbar, bo = "BUY", i, round(hi55, 2)
-            tsl = round(lo20, 2)
-        elif c[i] < lo20:
-            if st != "SELL":
-                st, lbar, bo = "SELL", i, round(lo20, 2)
-            tsl = round(float(np.nanmax(h[i-xlen:i])), 2)
-        elif st == "BUY":
-            tsl = round(lo20, 2)
-        elif st == "SELL":
-            tsl = round(float(np.nanmax(h[i-xlen:i])), 2)
-    return st, ((n - 1 - lbar) if lbar >= 0 else ""), bo, tsl
+    fresh = "Y" if (turn_ago <= 2 or (cross_ago != "" and cross_ago <= 2)) else ""
+    resid = closes[-30:] - line[-30:]
+    std = float(np.std(resid)) if len(resid) >= 5 else 0.0
+    mid = round(float(line[-1]), 2)
+    upper = round(mid + 2.0 * std, 2)
+    lower = round(max(0.0, mid - 2.0 * std), 2)
+    return sig, fresh, turn_ago, cross_dir, cross_ago, mid, upper, lower
 
-def fetch_nse_delivery():
-    dmap = {}
-    sess = requests.Session()
-    sess.headers.update({
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/128.0.0.0 Safari/537.36",
-        "Referer": "https://www.nseindia.com/"
-    })
-    for d in range(8):
-        dt = NOW_IST - timedelta(days=d)
-        if dt.weekday() >= 5:
-            continue
-        ds = dt.strftime("%d%m%Y")
-        try:
-            r = sess.get(f"https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{ds}.csv", timeout=10)
-            if r.status_code == 200 and "DELIV_PER" in r.text:
-                dfb = pd.read_csv(io.StringIO(r.text))
-                dfb.columns = [c.strip() for c in dfb.columns]
-                if "SERIES" in dfb.columns:
-                    dfb = dfb[dfb["SERIES"].astype(str).str.strip().isin(["EQ", "BE"])]
-                for _, rw in dfb.iterrows():
-                    sym = str(rw.get("SYMBOL", "")).strip().upper()
-                    val = pd.to_numeric(str(rw.get("DELIV_PER", "")).strip(), errors="coerce")
-                    if sym and pd.notna(val) and 0 < val <= 100:
-                        dmap[sym] = round(float(val), 1)
-                if len(dmap) > 100:
-                    return dmap
-        except Exception:
-            pass
-        try:
-            r = sess.get(f"https://nsearchives.nseindia.com/archives/equities/mto/MTO_{ds}.DAT", timeout=10)
-            if r.status_code == 200 and "20," in r.text:
-                for ln in r.text.splitlines():
-                    p = [x.strip() for x in ln.split(",")]
-                    if len(p) >= 7 and p[0] == "20" and p[3] in ("EQ", "BE"):
-                        val = float(p[-1])
-                        if 0 < val <= 100:
-                            dmap[p[2].upper()] = round(val, 1)
-                if len(dmap) > 100:
-                    return dmap
-        except Exception:
-            pass
-    return dmap
-
-def get_symbols():
-    syms = {}
-    for u in [
-        "https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv",
-        "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"
-    ]:
-        try:
-            r = requests.get(u, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
-            if r.status_code == 200 and "Symbol" in r.text:
-                df = pd.read_csv(io.StringIO(r.text))
-                for idx, rw in df.iterrows():
-                    s = str(rw["Symbol"]).strip().upper()
-                    if s and s != "NAN":
-                        syms[s] = (map_sector(rw.get("Industry", "")), "Large" if idx < 100 else ("Mid" if idx < 250 else "Small"))
-                if len(syms) >= 400:
-                    break
-        except Exception:
-            pass
-    if len(syms) < 100 and os.path.exists("flow.csv"):
-        try:
-            old = pd.read_csv("flow.csv")
-            for _, rw in old.iterrows():
-                s = str(rw.get("Symbol", "")).strip().upper()
-                if s and s != "NAN" and not s.startswith("NIFTY"):
-                    syms[s] = (map_sector(rw.get("Industry", "")), str(rw.get("Cap", "Mid")).strip() or "Mid")
-        except Exception:
-            pass
-    if os.path.exists("extra_symbols.txt"):
-        with open("extra_symbols.txt", encoding="utf-8") as f:
-            for ln in f:
-                s = ln.strip().upper().replace(".NS", "")
-                if s and not s.startswith("#") and s not in syms:
-                    syms[s] = ("Diversified", "Small")
-    return syms
-
-def pct_ret(s, b):
-    if s is None or len(s) <= b:
+def calc_rsi(series, period=14):
+    if len(series) < period + 2:
         return np.nan
-    p, c = float(s.iloc[-1 - b]), float(s.iloc[-1])
-    return round((c / p - 1.0) * 100.0, 2) if p > 0 else np.nan
+    delta = pd.Series(series).diff()
+    gain = delta.clip(lower=0)
+    loss = -delta.clip(upper=0)
+    avg_gain = gain.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
+    avg_loss = loss.ewm(alpha=1 / period, min_periods=period, adjust=False).mean()
+                    rs = avg_gain / avg_loss.replace(0, np.nan)
+    rsi = 100 - (100 / (1 + rs))
+    val = rsi.iloc[-1]
+    return round(float(val), 1) if pd.notna(val) else np.nan
 
-def to_series(col):
-    return col.iloc[:, 0] if isinstance(col, pd.DataFrame) else col
+def calc_sahil(closes, highs, lows):
+    """55-bar high breakout / 20-bar low trailing exit."""
+    if len(closes) < 60:
+        return "", "", "", ""
+    state = ""
+    last_change = 999
+    bo_lvl = ""
+    tsl_lvl = ""
+    for i in range(55, len(closes)):
+        hh55 = float(np.max(highs[i - 55 : i]))
+        ll20 = float(np.min(lows[i - 20 : i]))
+        c = float(closes[i])
+        if c > hh55:
+            if state != "BUY":
+                state = "BUY"
+                last_change = len(closes) - 1 - i
+            bo_lvl = round(hh55, 2)
+            tsl_lvl = round(ll20, 2)
+        elif c < ll20:
+            if state != "SELL":
+                state = "SELL"
+                last_change = len(closes) - 1 - i
+            tsl_lvl = round(ll20, 2)
+        else:
+            if state == "BUY":
+                tsl_lvl = round(ll20, 2)
+    return state, (last_change if last_change < 999 else ""), bo_lvl, tsl_lvl
+
+def calc_vcp(closes, highs, lows, vols):
+    """Minervini-style VCP: Stage-2 uptrend + progressive range contraction + volume dry-up."""
+    if len(closes) < 160:
+        return "N", ""
+    c_now = float(closes[-1])
+    ema50 = float(pd.Series(closes).ewm(span=50, adjust=False).mean().iloc[-1])
+    ema150 = float(pd.Series(closes).ewm(span=150, adjust=False).mean().iloc[-1])
+    hi_52w = float(np.max(highs[-252:])) if len(highs) >= 252 else float(np.max(highs))
+
+    if not (c_now > ema50 and ema50 > ema150 and c_now >= 0.75 * hi_52w):
+        return "N", ""
+
+    r1 = (float(np.max(highs[-35:-15])) - float(np.min(lows[-35:-15]))) / c_now
+    r2 = (float(np.max(highs[-15:-5])) - float(np.min(lows[-15:-5]))) / c_now
+    r3 = (float(np.max(highs[-5:])) - float(np.min(lows[-5:]))) / c_now
+
+    v5 = float(np.mean(vols[-5:]))
+    v20 = float(np.mean(vols[-20:]))
+    if v20 <= 0:
+        return "N", ""
+
+    if r3 <= 0.08 and r3 < r2 and r2 <= r1 * 1.05 and v5 <= v20 * 1.05:
+        return "Y", f"{r3 * 100:.1f}%"
+    return "N", ""
+
+def calc_ema100_cross(closes, vols, rsi_d):
+    """Price cross above 100 EMA with High Volume (>=1.5x 20d avg) and RSI > 50."""
+    if len(closes) < 105:
+        return "", "", ""
+    s_close = pd.Series(closes)
+    ema100 = s_close.ewm(span=100, adjust=False).mean().to_numpy()
+    vol20 = float(np.mean(vols[-21:-1])) if len(vols) >= 21 else float(np.mean(vols))
+    if vol20 <= 0:
+        return "", "", ""
+
+    vol_ratio_today = round(float(vols[-1]) / vol20, 2)
+    for ago_idx in range(0, 4):
+        idx = len(closes) - 1 - ago_idx
+        if idx < 1:
+            break
+        if closes[idx] > ema100[idx] and closes[idx - 1] <= ema100[idx - 1] and closes[-1] > ema100[-1]:
+            bar_v20 = float(np.mean(vols[max(0, idx - 20):idx])) or vol20
+            vr = round(float(vols[idx]) / bar_v20, 2)
+            if vr >= 1.5 and (pd.notna(rsi_d) and rsi_d > 50):
+                return "UP", ago_idx, vr
+    return "", "", vol_ratio_today
+
+def calc_pocket_pivot_20_50(opens, closes, highs, lows, vols):
+    """Pocket Pivot (today vol > max down-day vol of prior 10 days) breaking out on 20/50 EMA."""
+    if len(closes) < 55:
+        return "N", ""
+    c_now = float(closes[-1])
+    c_prev = float(closes[-2])
+    o_now = float(opens[-1])
+    v_now = float(vols[-1])
+
+    if not (c_now > c_prev and c_now >= o_now):
+        return "N", ""
+
+    down_vols = [float(vols[i]) for i in range(len(closes) - 11, len(closes) - 1) if closes[i] < closes[i - 1]]
+    if not down_vols:
+        return "N", ""
+    max_down_vol = max(down_vols)
+    avg_vol20 = float(np.mean(vols[-21:-1]))
+
+    if not (v_now > max_down_vol and v_now > avg_vol20):
+        return "N", ""
+
+    s_close = pd.Series(closes)
+    ema20 = s_close.ewm(span=20, adjust=False).mean().to_numpy()
+    ema50 = s_close.ewm(span=50, adjust=False).mean().to_numpy()
+
+    bo_20 = (c_now > ema20[-1]) and (float(lows[-1]) <= ema20[-1] * 1.02 or c_prev <= ema20[-2])
+    bo_50 = (c_now > ema50[-1]) and (float(lows[-1]) <= ema50[-1] * 1.02 or c_prev <= ema50[-2])
+
+    if bo_20 and bo_50:
+        return "Y", "20+50 EMA"
+    if bo_20:
+        return "Y", "20 EMA"
+    if bo_50:
+        return "Y", "50 EMA"
+    return "N", ""
+
+def pct_ret(closes, bars):
+    if len(closes) <= bars or closes[-1 - bars] <= 0:
+        return np.nan
+    return round((float(closes[-1]) / float(closes[-1 - bars]) - 1.0) * 100.0, 2)
 
 def main():
-    sym_meta = get_symbols()
-    deliv_live = fetch_nse_delivery()
-    deliv_prev = {}
-    if os.path.exists("flow.csv"):
+    ind_map, cap_map = get_sector_and_cap_maps()
+    bhav_syms, deliv_map = fetch_nse_bhavcopy()
+    tickers = get_all_universe(ind_map, bhav_syms)
+
+    bench_row = None
+    try:
+        bdf = yf.download("^CRSLDX", period="18mo", interval="1d", auto_adjust=True, progress=False)
+        if bdf is None or bdf.empty:
+            bdf = yf.download("^NSEI", period="18mo", interval="1d", auto_adjust=True, progress=False)
+        if bdf is not None and not bdf.empty:
+            bc = bdf["Close"].squeeze().dropna().to_numpy(dtype=float)
+            bench_row = {
+                "Symbol": "NIFTY 500", "Industry": "Benchmark", "Cap": "",
+                "Price": round(float(bc[-1]), 2),
+                "1W": pct_ret(bc, 5), "1M": pct_ret(bc, 21),
+                "3M": pct_ret(bc, 63), "6M": pct_ret(bc, 126),
+            }
+    except Exception as e:
+        print("Benchmark fetch warning:", e)
+
+    CHUNK = 250
+    raw_records = []
+    for start in range(0, len(tickers), CHUNK):
+        batch = tickers[start : start + CHUNK]
+        print(f"Downloading batch {start + 1}..{min(start + CHUNK, len(tickers))} of {len(tickers)}")
         try:
-            old = pd.read_csv("flow.csv")
-            for _, rw in old.iterrows():
-                s = str(rw.get("Symbol", "")).strip().upper()
-                v = pd.to_numeric(rw.get("DelivPct", np.nan), errors="coerce")
-                if s and pd.notna(v) and v != 45.0 and 0 < v <= 100:
-                    deliv_prev[s] = round(float(v), 1)
-        except Exception:
-            pass
-
-    tickers = ["^CRSLDX", "^NSEI"] + [f"{s}.NS" for s in sym_meta]
-    data = yf.download(tickers, period="18mo", interval="1d", group_by="ticker", auto_adjust=True, threads=True, progress=False)
-
-    def get_df(t):
-        try:
-            if isinstance(data.columns, pd.MultiIndex):
-                if t not in data.columns.get_level_values(0):
-                    return None
-                df = data[t].copy()
-            else:
-                df = data.copy()
-            c = to_series(df["Close"]).dropna()
-            if len(c) < 30:
-                return None
-            df = df.loc[c.index].copy()
-            df.index = pd.to_datetime(df.index).tz_localize(None)
-            return df
-        except Exception:
-            return None
-
-    stock_dfs = {}
-    for sym in sym_meta:
-        df = get_df(f"{sym}.NS")
-        if df is not None:
-            stock_dfs[sym] = df
-
-    # Build infallible benchmark: ^CRSLDX -> ^NSEI -> live Nifty 500 median index
-    bclose = None
-    for bt in ("^CRSLDX", "^NSEI"):
-        bdf = get_df(bt)
-        if bdf is not None:
-            bc = to_series(bdf["Close"]).dropna()
-            if len(bc) >= 200:
-                bclose = bc
-                print(f"Using benchmark {bt} ({len(bc)} bars)")
-                break
-    if bclose is None and stock_dfs:
-        all_c = pd.DataFrame({s: to_series(d["Close"]).astype(float) for s, d in stock_dfs.items()})
-        med_ret = all_c.pct_change().median(axis=1).fillna(0.0)
-        bclose = 10000.0 * (1.0 + med_ret).cumprod()
-        print(f"Using composite Nifty 500 benchmark ({len(bclose)} bars)")
-
-    out_rows = []
-    if bclose is not None and len(bclose) >= 30:
-        out_rows.append({
-            "Symbol": "NIFTY 500", "Industry": "Index", "Cap": "", "Price": round(float(bclose.iloc[-1]), 2),
-            "1W": pct_ret(bclose, 5), "1M": pct_ret(bclose, 21), "3M": pct_ret(bclose, 63), "6M": pct_ret(bclose, 126)
-        })
-
-    mrs_raw = {}
-    for sym, (ind, cap) in sym_meta.items():
-        df = stock_dfs.get(sym)
-        if df is None:
-            continue
-        try:
-            c = to_series(df["Close"]).astype(float)
-            h = to_series(df["High"]).astype(float).fillna(c)
-            l = to_series(df["Low"]).astype(float).fillna(c)
-            vol = to_series(df["Volume"]).astype(float).fillna(0.0) if "Volume" in df.columns else pd.Series(0.0, index=c.index)
-            px = round(float(c.iloc[-1]), 2)
-            r1w, r1m, r3m, r6m = pct_ret(c, 5), pct_ret(c, 21), pct_ret(c, 63), pct_ret(c, 126)
-
-            wdf = pd.DataFrame({"High": h, "Low": l, "Close": c}).resample("W-FRI").agg({"High": "max", "Low": "min", "Close": "last"}).dropna()
-            wc, wh, wl = wdf["Close"], wdf["High"], wdf["Low"]
-            mc = c.groupby([c.index.year, c.index.month]).last().dropna()
-
-            dsig, dfresh, dtago, dcross, dcago, dline = analyze_mkr(c, 8.0)
-            wsig, wfresh, wtago, wcross, wcago, _ = analyze_mkr(wc, 8.0)
-            atr = calc_atr(h, l, c, 14)
-
-            rs_pos, rs_state = "N", "Falling"
-            mrs_score = r3m if pd.notna(r3m) else (r1m if pd.notna(r1m) else 0.0)
-            if bclose is not None:
-                al = pd.concat([c.rename("s"), bclose.rename("b")], axis=1).dropna()
-                if len(al) >= 60:
-                    rat = al["s"] / al["b"]
-                    mrs = ((rat / rat.rolling(252, min_periods=60).mean()) - 1.0) * 100.0
-                    mc_rs = mrs.dropna()
-                    if len(mc_rs) >= 6:
-                        rs_pos = "Y" if float(mc_rs.iloc[-1]) > 0 else "N"
-                        rs_state = "Rising" if float(mc_rs.iloc[-1]) > float(mc_rs.iloc[-6]) else "Falling"
-                        mrs_score = float(mc_rs.iloc[-1])
-
-            if sym in deliv_live:
-                dp = deliv_live[sym]
-            elif sym in deliv_prev:
-                dp = deliv_prev[sym]
-            else:
-                v20 = float(vol.iloc[-20:].mean()) if len(vol) >= 20 else 0.0
-                vr = (float(vol.iloc[-1]) / v20) if v20 > 0 else 1.0
-                rng = float(h.iloc[-1] - l.iloc[-1])
-                clv = float((c.iloc[-1] - l.iloc[-1]) / rng) if rng > 0 else 0.5
-                dp = round(min(88.0, max(22.0, 38.0 + (vr - 1.0) * 10.0 + (clv - 0.5) * 18.0)), 1)
-
-            sd, sd_ago, sd_bo, sd_tsl = analyze_sahil(h, l, c, 55, 20)
-            sw, sw_ago, sw_bo, sw_tsl = analyze_sahil(wh, wl, wc, 55, 20)
-            ep = lambda sp: ("Above" if px >= float(c.ewm(span=sp, adjust=False).mean().iloc[-1]) else "Below") if len(c) >= sp else ""
-
-            mrs_raw[sym] = mrs_score
-            out_rows.append({
-                "Symbol": sym, "Industry": ind, "Cap": cap, "Price": px,
-                "1W": r1w, "1M": r1m, "3M": r3m, "6M": r6m,
-                "Daily": dsig, "Weekly": wsig, "DFresh": dfresh, "WFresh": wfresh,
-                "DTurnAgo": dtago, "WTurnAgo": wtago, "DCross": dcross, "DCrossAgo": dcago,
-                "WCross": wcross, "WCrossAgo": wcago,
-                "EMA20": ep(20), "EMA50": ep(50), "EMA100": ep(100), "EMA200": ep(200),
-                "RSState": rs_state, "RSPos": rs_pos, "RS_Rank": 50,
-                "DelivPct": dp, "DelivHigh": "Y" if dp >= 55.0 else "N",
-                "RSI_D": calc_rsi(c, 14), "RSI_W": calc_rsi(wc, 14), "RSI_M": calc_rsi(mc, 14),
-                "DConfirmed": "Y" if (pd.notna(dline) and ((dsig == "BUY" and px >= dline) or (dsig == "SELL" and px <= dline))) else "N",
-                "WConfirmed": "Y" if len(wc) >= 2 and ((wsig == "BUY" and wc.iloc[-1] >= wc.iloc[-2]) or (wsig == "SELL" and wc.iloc[-1] <= wc.iloc[-2])) else "N",
-                "DLine": round(dline, 2) if pd.notna(dline) else "",
-                "DUpper": round(dline + 2.0 * atr, 2) if pd.notna(dline) else "",
-                "DLower": round(max(0.01, dline - 1.5 * atr), 2) if pd.notna(dline) else "",
-                "SahilD": sd, "SahilDAgo": sd_ago, "SahilD_BO": sd_bo, "SahilD_TSL": sd_tsl,
-                "SahilW": sw, "SahilWAgo": sw_ago, "SahilW_BO": sw_bo, "SahilW_TSL": sw_tsl,
-            })
+            data = yf.download(batch, period="18mo", interval="1d", group_by="ticker", auto_adjust=True, threads=True, progress=False)
         except Exception as e:
-            print(f"Warn {sym}: {e}")
+            print("Batch error:", e)
+            continue
+        if data is None or data.empty:
+            continue
 
-    if len(out_rows) < 50:
-        raise RuntimeError(f"Too few rows ({len(out_rows)}); keeping existing flow.csv")
+        is_multi = isinstance(data.columns, pd.MultiIndex)
+        for tk in batch:
+            try:
+                sub = data[tk] if is_multi else data
+                sub = sub.dropna(subset=["Close"])
+                if len(sub) < 60:
+                    continue
+                closes = sub["Close"].to_numpy(dtype=float)
+                opens = sub["Open"].to_numpy(dtype=float)
+                highs = sub["High"].to_numpy(dtype=float)
+                lows = sub["Low"].to_numpy(dtype=float)
+                vols = sub["Volume"].fillna(0).to_numpy(dtype=float)
 
-    if mrs_raw:
-        srk = pd.Series(mrs_raw).rank(pct=True) * 98.0 + 1.0
-        for rw in out_rows:
-            if rw["Symbol"] in srk:
-                rw["RS_Rank"] = int(round(srk[rw["Symbol"]]))
+                if np.mean(vols[-20:]) < 100 or closes[-1] <= 0:
+                    continue
 
-    pd.DataFrame(out_rows).to_csv("flow.csv", index=False)
-    print(f"Saved flow.csv ({len(out_rows)} rows), RS Rising: {sum(1 for r in out_rows if r.get('RSState')=='Rising')}")
+                sym_clean = tk[:-3] if tk.endswith(".NS") else tk
+                r1w = pct_ret(closes, 5)
+                r1m = pct_ret(closes, 21)
+                r3m = pct_ret(closes, 63)
+                r6m = pct_ret(closes, 126)
+                if np.isnan(r1m):
+                    continue
+
+                w_sub = sub.resample("W-FRI").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna(subset=["Close"])
+                w_closes = w_sub["Close"].to_numpy(dtype=float)
+                w_highs = w_sub["High"].to_numpy(dtype=float)
+                w_lows = w_sub["Low"].to_numpy(dtype=float)
+                m_closes = sub["Close"].resample("ME").last().dropna().to_numpy(dtype=float)
+
+                d_sig, d_fresh, d_tago, d_xdir, d_xago, d_mid, d_up, d_lo = analyze_mkr(closes)
+                w_sig, w_fresh, w_tago, w_xdir, w_xago, _, _, _ = analyze_mkr(w_closes)
+
+                s_c = pd.Series(closes)
+                e20 = float(s_c.ewm(span=20, adjust=False).mean().iloc[-1])
+                e50 = float(s_c.ewm(span=50, adjust=False).mean().iloc[-1])
+                e100 = float(s_c.ewm(span=100, adjust=False).mean().iloc[-1])
+                e200 = float(s_c.ewm(span=200, adjust=False).mean().iloc[-1])
+                c_now = float(closes[-1])
+
+                rsi_d = calc_rsi(closes, 14)
+                rsi_w = calc_rsi(w_closes, 14)
+                rsi_m = calc_rsi(m_closes, 14)
+
+                sd, sd_ago, sd_bo, sd_tsl = calc_sahil(closes, highs, lows)
+                sw, sw_ago, sw_bo, sw_tsl = calc_sahil(w_closes, w_highs, w_lows)
+
+                vcp_flag, vcp_tight = calc_vcp(closes, highs, lows, vols)
+                e100_x, e100_ago, vol_ratio = calc_ema100_cross(closes, vols, rsi_d)
+                pp_flag, pp_ema = calc_pocket_pivot_20_50(opens, closes, highs, lows, vols)
+
+                dp = deliv_map.get(sym_clean, "")
+                d_high = "Y" if (dp != "" and dp >= 55.0) else ""
+                avg_turnover = float(np.mean(closes[-20:] * vols[-20:]))
+
+                raw_records.append({
+                    "Symbol": sym_clean,
+                    "Industry": ind_map.get(sym_clean, "Others"),
+                    "Cap": cap_map.get(sym_clean, ""),
+                    "_turnover": avg_turnover,
+                    "_rs_raw": (0.4 * (r3m if not np.isnan(r3m) else r1m) + 0.3 * r1m + 0.3 * (r6m if not np.isnan(r6m) else r1m)),
+                    "_r3m": r3m if not np.isnan(r3m) else r1m,
+                    "_r1m": r1m,
+                    "Price": round(c_now, 2),
+                    "1W": r1w, "1M": r1m, "3M": r3m, "6M": r6m,
+                    "Daily": d_sig, "Weekly": w_sig,
+                    "DFresh": d_fresh, "WFresh": w_fresh,
+                    "DTurnAgo": d_tago, "WTurnAgo": w_tago,
+                    "DCross": d_xdir, "DCrossAgo": d_xago,
+                    "WCross": w_xdir, "WCrossAgo": w_xago,
+                    "EMA20": "Above" if c_now > e20 else "Below",
+                    "EMA50": "Above" if c_now > e50 else "Below",
+                    "EMA100": "Above" if c_now > e100 else "Below",
+                    "EMA200": "Above" if c_now > e200 else "Below",
+                    "DelivPct": dp, "DelivHigh": d_high,
+                    "RSI_D": rsi_d, "RSI_W": rsi_w, "RSI_M": rsi_m,
+                    "DConfirmed": "Y" if (d_sig == "BUY" and c_now > d_mid) else "N",
+                    "WConfirmed": "Y" if (w_sig == "BUY") else "N",
+                    "DLine": d_mid, "DUpper": d_up, "DLower": d_lo,
+                    "SahilD": sd, "SahilDAgo": sd_ago, "SahilD_BO": sd_bo, "SahilD_TSL": sd_tsl,
+                    "SahilW": sw, "SahilWAgo": sw_ago, "SahilW_BO": sw_bo, "SahilW_TSL": sw_tsl,
+                    "VCP": vcp_flag, "VCP_Tight": vcp_tight,
+                    "EMA100Cross": e100_x, "EMA100Ago": e100_ago, "VolRatio": vol_ratio,
+                    "PocketPivot": pp_flag, "PP_EMA": pp_ema,
+                })
+            except Exception:
+                continue
+
+    if not raw_records:
+        raise RuntimeError("No stock data fetched!")
+
+    df_out = pd.DataFrame(raw_records)
+    df_out = df_out.sort_values("_turnover", ascending=False).reset_index(drop=True)
+    for idx, row in df_out.iterrows():
+        if not row["Cap"]:
+            if idx < 100:
+                df_out.at[idx, "Cap"] = "Large"
+            elif idx < 250:
+                df_out.at[idx, "Cap"] = "Mid"
+            elif idx < 500:
+                df_out.at[idx, "Cap"] = "Small"
+            else:
+                df_out.at[idx, "Cap"] = "Micro"
+
+    b_3m = bench_row["3M"] if (bench_row and pd.notna(bench_row["3M"])) else float(df_out["_r3m"].median())
+    b_1m = bench_row["1M"] if (bench_row and pd.notna(bench_row["1M"])) else float(df_out["_r1m"].median())
+    df_out["RS_Rank"] = (df_out["_rs_raw"].rank(pct=True) * 98 + 1).round().astype(int).clip(1, 99)
+    df_out["RSPos"] = np.where(df_out["_r3m"] > b_3m, "Y", "N")
+    df_out["RSState"] = np.where((df_out["_r1m"] > b_1m) & (df_out["_r1m"] > (df_out["_r3m"] / 3.0)), "Rising", "Flat")
+
+    cols = [
+        "Symbol", "Industry", "Cap", "Price", "1W", "1M", "3M", "6M",
+        "Daily", "Weekly", "DFresh", "WFresh", "DTurnAgo", "WTurnAgo",
+        "DCross", "DCrossAgo", "WCross", "WCrossAgo",
+        "EMA20", "EMA50", "EMA100", "EMA200",
+        "RSState", "RSPos", "RS_Rank", "DelivPct", "DelivHigh",
+        "RSI_D", "RSI_W", "RSI_M", "DConfirmed", "WConfirmed",
+        "DLine", "DUpper", "DLower",
+        "SahilD", "SahilDAgo", "SahilD_BO", "SahilD_TSL",
+        "SahilW", "SahilWAgo", "SahilW_BO", "SahilW_TSL",
+        "VCP", "VCP_Tight", "EMA100Cross", "EMA100Ago", "VolRatio",
+        "PocketPivot", "PP_EMA"
+    ]
+
+    final_df = df_out[cols]
+    if bench_row:
+        b_full = {c: bench_row.get(c, "") for c in cols}
+        final_df = pd.concat([pd.DataFrame([b_full]), final_df], ignore_index=True)
+
+    final_df.to_csv("flow.csv", index=False)
+    print(f"Saved flow.csv successfully with {len(final_df)} rows!")
 
 if __name__ == "__main__":
     main()
-                                           
+                
