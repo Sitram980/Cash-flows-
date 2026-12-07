@@ -76,14 +76,31 @@ def get_sector_and_cap_maps():
             pass
 
     idx_sources = [
-        ("https://www.niftyindices.com/IndexConstituent/ind_nifty100list.csv", "Large"),
-        ("https://www.niftyindices.com/IndexConstituent/ind_niftymidcap150list.csv", "Mid"),
-        ("https://www.niftyindices.com/IndexConstituent/ind_niftysmallcap250list.csv", "Small"),
-        ("https://www.niftyindices.com/IndexConstituent/ind_niftymicrocap250_list.csv", "Micro"),
-        ("https://www.niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv", None),
-        ("https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv", None),
+        ("https://nsearchives.nseindia.com/content/indices/ind_nifty100list.csv", "Large", None),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftymidcap150list.csv", "Mid", None),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftysmallcap250list.csv", "Small", None),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftymicrocap250_list.csv", "Micro", None),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftytotalmarket_list.csv", None, None),
+        ("https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv", None, None),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftybanklist.csv", None, "Financial Services"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftyfinancelist.csv", None, "Financial Services"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftypsubanklist.csv", None, "Financial Services"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftyitlist.csv", None, "Information Technology"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftypharmalist.csv", None, "Healthcare"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftyhealthcarelist.csv", None, "Healthcare"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftyautolist.csv", None, "Automobile and Auto Components"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftyfmcglist.csv", None, "Fast Moving Consumer Goods"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftymetallist.csv", None, "Metals & Mining"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftyenergy_list.csv", None, "Oil, Gas & Consumable Fuels"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftyoilgaslist.csv", None, "Oil, Gas & Consumable Fuels"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftyrealtylist.csv", None, "Realty"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftymedialist.csv", None, "Media, Entertainment & Publication"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftyconsumerdurableslist.csv", None, "Consumer Durables"),
+        ("https://nsearchives.nseindia.com/content/indices/ind_niftyinfralist.csv", None, "Construction"),
+        ("https://www.niftyindices.com/IndexConstituent/ind_niftytotalmarket_list.csv", None, None),
+        ("https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv", None, None),
     ]
-    for url, cap_label in idx_sources:
+    for url, cap_label, forced_sec in idx_sources:
         try:
             df = pd.read_csv(io.StringIO(fetch_text(url, timeout=15)))
             df.columns = [c.strip() for c in df.columns]
@@ -96,10 +113,13 @@ def get_sector_and_cap_maps():
                         ind = canon_ind(row["Industry"])
                         if ind != "Others":
                             ind_map[sym] = ind
+                    if forced_sec and sym not in ind_map:
+                        ind_map[sym] = forced_sec
                     if cap_label and sym not in cap_map:
                         cap_map[sym] = cap_label
         except Exception:
             continue
+    print(f"Mapped sectors for {len(ind_map)} symbols, caps for {len(cap_map)} symbols")
     return ind_map, cap_map
 
 def fetch_nse_bhavcopy():
