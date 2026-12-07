@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Capital Flow Map — NSE Sectors</title>
+<title>Capital Flow Map — NSE & BSE</title>
 <style>
 :root{--bg:#f6f7f9;--fg:#1a1d21;--mut:#6b7280;--card:#fff;--rbg:#fdeef1;--rbd:#f2c0cc;--rc:#b0103a;--gbg:#eefaf2;--gbd:#bfe8cf;--gc:#0a7a3d}
 @media(prefers-color-scheme:dark){:root{--bg:#111418;--fg:#e8eaed;--mut:#9aa0a6;--card:#1a1e24;--rbg:#2a1519;--rbd:#5a2530;--rc:#ff6b8b;--gbg:#122318;--gbd:#24503a;--gc:#4ade80}}
@@ -32,7 +32,7 @@ table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}th,t
 <section id="top5" class="pn" style="display:none"></section><section id="wl" class="pn" style="display:none"></section>
 <div class="bar"><button id="simpleBtn">🎯 Simple Mode</button></div>
 <div id="advWrap">
-<div class="bar" style="margin-bottom:8px"><input id="sq" class="inp" type="text" placeholder="🔍 Search stock or sector (NSE / BSE)..." style="flex:1;min-width:200px;font-size:14px"></div>
+<div class="bar" style="margin-bottom:8px"><input id="sq" class="inp" type="text" placeholder="🔍 Search any NSE / BSE stock or sector..." style="flex:1;min-width:200px;font-size:14px"></div>
 <div id="sres" class="pn" style="display:none"></div><div class="bar" id="tabs"></div>
 <div class="bar"><label style="position:relative;overflow:hidden">📂 Load CSV / NSDL<input id="f" type="file" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer"></label><button id="pb">📋 Paste CSV / NSDL</button></div>
 <div id="pw" style="display:none;margin-bottom:14px"><textarea id="ta" rows="5" style="width:100%;border:1px solid var(--mut);border-radius:8px;background:var(--card);color:var(--fg);padding:8px;font:12px monospace" placeholder="Paste flow.csv OR copied NSDL Fortnightly FPI page text here"></textarea><div class="bar" style="margin-top:8px"><button id="pgo">Load pasted data</button></div></div>
@@ -57,7 +57,7 @@ const avg=a=>(a&&a.length)?a.reduce((x,y)=>x+y,0)/a.length:0;
 const fmt=n=>Math.abs(n||0).toLocaleString("en-IN");
 const capOf=v=>/micro/i.test(v||"")?"Micro":/mid/i.test(v||"")?"Mid":/small/i.test(v||"")?"Small":/large/i.test(v||"")?"Large":"";
 const ago=n=>n===""||n==null?"":+n===0?"today":+n===1?"1 bar ago":n+" bars ago";
-const canon=x=>{const n=(x||"").replace(/,/g,"").trim();return Object.keys(NSDL).find(k=>k.replace(/,/g,"")===n)||(x||"").trim()};
+const canon=x=>{const n=(x||"").replace(/,/g,"").trim();return Object.keys(NSDL).find(k=>k.replace(/,/g,"")===n)||(x||"").trim()||"Others"};
 function resolveSym(v){let s=(v||"").trim().toUpperCase().replace(/\.NS$/,"").replace(/\s+/g,"");if(!s)return"";if(s==="APAR"||s==="APARINDUSTRIES")return"APARINDS";const ex=rows.find(x=>x.Symbol.toUpperCase()===s||x.Symbol.toUpperCase()===s+".BO");if(ex)return ex.Symbol;const pt=rows.find(x=>x.Symbol.toUpperCase().startsWith(s));return pt?pt.Symbol:s;}
 
 function splitCSV(l){const o=[];let c="",q=false;for(const ch of l){if(ch==='"')q=!q;else if(ch===","&&!q){o.push(c);c=""}else c+=ch}o.push(c);return o}
@@ -86,7 +86,7 @@ function load(recs){
     };
     PERIODS.forEach(([p])=>o[p]=parseFloat(r[p]));
     if(/^NIFTY ?500$/i.test(o.Symbol))PERIODS.forEach(([p])=>bench[p]=o[p]);
-    else if(o.Industry&&!isNaN(o[period]))rows.push(o);
+    else if(!isNaN(o[period])||o.Price!=="")rows.push(o);
   }
   PERIODS.forEach(([p])=>{if(bench[p]==null){const v=rows.map(x=>x[p]).filter(x=>!isNaN(x));bench[p]=v.length?avg(v):0}});
   renderTop5();render();
@@ -171,7 +171,7 @@ function card(i,name,stocks,inflow){
 function cardF(i,name,flow,auc,inflow){return`<details><summary><span class="rk">${i}</span><span class="nm"><b>${esc(name)}</b><span>FPI ₹${fmt(auc)} Cr</span></span><span class="rt"><b>${flow>=0?"+":"−"}₹${fmt(flow)} Cr</b><span>${auc>0?(flow/auc*100).toFixed(2):"0"}%</span></span></summary><div class="st"><h4>NSDL NET FPI EQUITY FLOW · ${NSDL_DATE}</h4><div><span>${inflow?"Net bought":"Net sold"}</span><b>₹${fmt(flow)} Cr</b></div><div><span>Holdings</span><b>₹${fmt(auc)} Cr</b></div></div></details>`;}
 
 function applyNsdlPaste(txt,manualDate){
-    const rawClean=txt.replace(/=\r?\n/g,"").replace(/=3D/g,"=").replace(/<[^>]+>/g," ").replace(/&amp;/g,"&");
+  const rawClean=txt.replace(/=\r?\n/g,"").replace(/=3D/g,"=").replace(/<[^>]+>/g," ").replace(/&amp;/g,"&");
   const mHdr=[...rawClean.matchAll(/Net Investment\s+([A-Za-z]+\s+\d{1,2}\s*[–-]\s*\d{1,2},?\s+20\d\d)/gi)];
   const dt=(manualDate&&manualDate.trim())?manualDate.trim():(mHdr.length?mHdr[mHdr.length-1][1]:"1–15 Nov 2026");
   const flat=rawClean.replace(/—/g," 0 ").replace(/–/g,"-").replace(/−/g,"-").replace(/\s+/g," ").replace(/,/g,"").replace(/₹/g,"").replace(/Cr/g,"");
@@ -239,14 +239,14 @@ function renderSig(all,inSet,outSet){
   const it=all.map(x=>{const info=mkrInfo(x);if(!info)return null;if(mkrFresh&&info.minAgo>3)return null;const ins=inSet?inSet.has(x.Industry):false,outs=outSet?outSet.has(x.Industry):false;if(so&&!ins)return null;return{x,R:info.R,minAgo:info.minAgo,ins,outs};}).filter(Boolean).sort((a,c)=>a.minAgo-c.minAgo||(c.x.RS_Rank||50)-(a.x.RS_Rank||50));
   el.innerHTML=`<h3>${b?"▲ Multi Kernel Regression BUY":"▼ Multi Kernel Regression SELL"} (${mkrTf==="D"?"Daily":"Weekly"}) — ${it.length} stocks</h3>
   <div class="bar"><button class="${mkrTf==="D"?"on":""}" data-mtf="D">Daily</button><button class="${mkrTf==="W"?"on":""}" data-mtf="W">Weekly</button><button class="${b?"on":""}" data-sm="BUY">BUY ▲</button><button class="${!b?"on":""}" data-sm="SELL">SELL ▼</button><button class="${mkrFresh?"on":""}" data-mfr="1">Fresh (0–3 bars)</button><button class="${!mkrFresh?"on":""}" data-mfr="0">All Active</button><button class="${!so?"on":""}" data-so="0">All sectors</button><button class="${so?"on":""}" data-so="1">Money-inflow only</button></div>
-  <div class="sl">${it.map(o=>`<div class="sr"><span class="r" style="color:var(--${o.x[period]>=0?"gc":"rc"})">${o.x[period]>=0?"+":""}${o.x[period].toFixed(1)}%</span><b>${esc(o.x.Symbol)}</b>${o.minAgo<999?` <i class="sg ${b?"b":"s"}">${ago(o.minAgo)}</i>`:""}${o.ins?` <i class="sg b">money in</i>`:""}${o.outs?` <i class="sg s">money out</i>`:""}${rsTag(o.x)}<small>${esc(o.x.Industry)} · RS ${o.x.RS_Rank} · ₹${o.x.Price||"—"} · ${rsiStr(o.x)} · ${delivStr(o.x)}</small><small>${o.R.join(" · ")}</small></div>`).join("")||"<small>No fresh MKR signals in 0–3 bars. Tap 'All Active'.</small>"}</div>`;
+  <div class="sl">${it.map(o=>`<div class="sr"><span class="r" style="color:var(--${o.x[period]>=0?"gc":"rc"})">${o.x[period]>=0?"+":""}${o.x[period].toFixed(1)}%</span><b>${esc(o.x.Symbol)}</b>${o.minAgo<999?` <i class="sg ${b?"b":"s"}">${ago(o.minAgo)}</i>`:""}${o.ins?` <i class="sg b">money in</i>`:""}${o.outs?` <i class="sg s">money out</i>`:""}${rsTag(o.x)}${setupTags(o.x)}<small>${esc(o.x.Industry)} · RS ${o.x.RS_Rank} · ₹${o.x.Price||"—"} · ${rsiStr(o.x)} · ${delivStr(o.x)}</small><small>${o.R.join(" · ")}</small></div>`).join("")||"<small>No fresh MKR signals in 0–3 bars. Tap 'All Active'.</small>"}</div>`;
 }
 $("sigp").onclick=e=>{const d=e.target.dataset;if(d.mtf){mkrTf=d.mtf;render()}else if(d.sm){sm=d.sm;render()}else if(d.mfr!==undefined){mkrFresh=d.mfr==="1";render()}else if(d.so!==undefined){so=d.so==="1";render()}};
 
 function renderShort(all){
-  const el=$("short");el.style.display="block";const G={};all.forEach(r=>(G[r.Industry]??=[]).push(r));
-  const secs=Object.entries(G).filter(([,v])=>v.length>=3).map(([n,v])=>{const m1=avg(v.map(x=>x["1M"])),m3=avg(v.map(x=>x["3M"])),d=v.filter(x=>x.Daily==="BUY").length/v.length,w=v.filter(x=>x.Weekly==="BUY").length/v.length,fl=NSDL[n]?NSDL[n][0]:null;const score=(m1>(bench["1M"]||0)?1:0)+(m3>(bench["3M"]||0)?1:0)+(fl!==null&&fl>0?1:0)+(d>=.5?1:0)+(w>=.5?1:0);return{n,v,m1,score};}).sort((a,b)=>b.score-a.score||b.m1-a.m1).slice(0,5);
-  el.innerHTML=`<h3>🎯 Shortlist — Top Sectors</h3>${secs.map((o,i)=>`<div class="sr"><span class="r">${o.score}/5</span><b>${i+1}. ${esc(o.n)}</b><small>1M avg ${(o.m1>=0?"+":"")+o.m1.toFixed(1)}% · ${o.v.length} stocks</small></div>`).join("")}`;
+  const el=$("short");el.style.display="block";const G={};all.forEach(r=>{if(r.Industry&&r.Industry!=="Others")(G[r.Industry]??=[]).push(r);});
+  const secs=Object.entries(G).filter(([,v])=>v.length>=2).map(([n,v])=>{const m1=avg(v.map(x=>x["1M"])),m3=avg(v.map(x=>x["3M"])),d=v.filter(x=>x.Daily==="BUY").length/v.length,w=v.filter(x=>x.Weekly==="BUY").length/v.length,fl=NSDL[n]?NSDL[n][0]:null;const score=(m1>(bench["1M"]||0)?1:0)+(m3>(bench["3M"]||0)?1:0)+(fl!==null&&fl>0?1:0)+(d>=.5?1:0)+(w>=.5?1:0);return{n,v,m1,score};}).sort((a,b)=>b.score-a.score||b.m1-a.m1).slice(0,5);
+  el.innerHTML=`<h3>🎯 Shortlist — Top Sectors</h3>${secs.map((o,i)=>`<div class="sr"><span class="r">${o.score}/5</span><b>${i+1}. ${esc(o.n)}</b><small>1M avg ${(o.m1>=0?"+":"")+o.m1.toFixed(1)}% · ${o.v.length} stocks</small></div>`).join("")||"<small>Loading sectors...</small>"}`;
 }
 
 function doSearch(){
@@ -321,22 +321,22 @@ $("setup").onclick=e=>{const d=e.target.dataset;if(d.sut){setupType=d.sut;render
 
 function render(){
   if(mode==="rotation")return renderRotation();if(mode==="trend")return renderTrend();if(mode==="sahil")return renderSahil();if(mode==="setup")return renderSetup();if(mode==="watchlist")return renderWatchlistTab();if(mode==="fpi")return renderF();
-  hideAll("grid");const capRows=rows.filter(r=>(cap==="All"||r.Cap===cap)&&!isNaN(r[period]));const g={};capRows.forEach(r=>{if(r.Industry!=="Others")(g[r.Industry]??=[]).push(r);});
-  
-  const secs=Object.entries(g).filter(([,v])=>v.length>=(cap==="All"?3:2)).map(([n,v])=>[n,v,avg(v.map(x=>x[period]))]).sort((a,b)=>a[2]-b[2]);
+  hideAll("grid");const capRows=rows.filter(r=>(cap==="All"||r.Cap===cap)&&!isNaN(r[period]));
+  const g={};capRows.forEach(r=>{if(r.Industry&&r.Industry!=="Others")(g[r.Industry]??=[]).push(r);});
+  const secs=Object.entries(g).filter(([,v])=>v.length>=2).map(([n,v])=>[n,v,avg(v.map(x=>x[period]))]).sort((a,b)=>a[2]-b[2]);
   const all=view==="all",neg=secs.filter(x=>x[2]<0),pos=secs.filter(x=>x[2]>=0).reverse(),O=all?neg:secs.slice(0,5),I=all?pos:secs.slice(-5).reverse();
   $("out").innerHTML=O.map(([n,v],i)=>card(i+1,n,v,false)).join("")||"<div class='note'>None</div>";
   $("in").innerHTML=I.map(([n,v],i)=>card(i+1,n,v,true)).join("")||"<div class='note'>None</div>";
-  renderSig(capRows);renderSig(Object.values(g).flat(),new Set(I.map(x=>x[0])),new Set(O.map(x=>x[0])));
-  const b=bench[period]||0;$("sub").textContent=`${PERIODS.find(p=>p[0]===period)[1]} · Nifty 500 ${b>=0?"+":""}${b.toFixed(1)}% · money moved OUT (left) and INTO (right)`;
+  renderShort(capRows);renderSig(capRows,new Set(I.map(x=>x[0])),new Set(O.map(x=>x[0])));
+  const b=bench[period]||0;$("sub").textContent=`${PERIODS.find(p=>p[0]===period)[1]} · Nifty 500 ${b>=0?"+":""}${b.toFixed(1)}% · ${capRows.length} stocks tracked`;
   $("tabs").innerHTML=bar(true);
 }
 
 $("tabs").onclick=e=>{const d=e.target.dataset;if(d.p){period=d.p;load(cur)}else if(d.v){view=d.v;render()}else if(d.m){mode=d.m;render()}else if(d.c){cap=d.c;render()}else if(d.s){sig=d.s;render()}};
 const note=t=>$("note").textContent=t;
 function useCSV(text,name){
-  if(!/^Symbol,Industry/i.test(text.trim())&&Object.keys(NSDL).some(k=>text.toLowerCase().includes(k.toLowerCase()))){if(applyNsdlPaste(text))return;}
-  try{const recs=parseCSV(text);if(!recs.length||!("Industry" in recs[0])||!("1M" in recs[0]))throw 0;cur=recs;load(cur);note("Showing: "+name+" ("+recs.length+" stocks)");}catch(e){note("Could not parse pasted text.");}
+  if(!/^Symbol,Industry/i.test(text.trim())&&Object.keys(NSDL).some(k=>text.toLowerCase().includes(k.toLowerCase()))){if(applyNsdlPaste(text))return true;}
+  try{const recs=parseCSV(text);if(!recs.length||!("Industry" in recs[0])||!("1M" in recs[0]))throw 0;cur=recs;load(cur);note("Showing: "+name+" ("+rows.length+" stocks)");return true;}catch(e){note("Could not parse pasted text.");return false;}
 }
 $("f").onchange=e=>{const f=e.target.files[0];if(f)f.text().then(t=>useCSV(t,f.name));};
 $("pb").onclick=()=>{const w=$("pw");w.style.display=w.style.display==="none"?"block":"none";};
@@ -344,6 +344,5 @@ $("pgo").onclick=()=>useCSV($("ta").value,"pasted data");
 
 try{renderWatchlist();render();}catch(e){$("sub").textContent="Ready";$("tabs").innerHTML=bar(true);}
 fetch("nsdl.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject()).then(j=>{let hp=false;try{const sv=JSON.parse(localStorage.getItem("cfm_nsdl_v1")||"null");if(sv&&sv.source==="paste")hp=true;}catch(e){}if(hp)return;if(j.data)NSDL=j.data;if(j.date)NSDL_DATE=j.date;if(j.history)NSDL_HISTORY=j.history;FPI=Object.fromEntries(Object.entries(NSDL).map(([k,v])=>[k,v[1]]));render();}).catch(()=>{});
-fetch("flow.csv?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():Promise.reject()).then(t=>{useCSV(t,"flow.csv");note("Live data · updated automatically after market close");}).catch(()=>{note("Could not load flow.csv");});
+fetch("flow.csv?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():Promise.reject()).then(t=>{if(useCSV(t,"flow.csv"))note("Live data ("+rows.length+" stocks) · updated automatically after market close");}).catch(()=>{note("Could not load flow.csv");});
 </script></body></html>
-  
