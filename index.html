@@ -32,14 +32,15 @@ table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}th,t
 <section id="top5" class="pn" style="display:none"></section><section id="wl" class="pn" style="display:none"></section>
 <div class="bar"><button id="simpleBtn">🎯 Simple Mode</button></div>
 <div id="advWrap">
-<div class="bar" style="margin-bottom:8px"><input id="sq" class="inp" type="text" placeholder="🔍 Search stock or sector..." style="flex:1;min-width:200px;font-size:14px"></div>
+<div class="bar" style="margin-bottom:8px"><input id="sq" class="inp" type="text" placeholder="🔍 Search stock or sector (NSE / BSE)..." style="flex:1;min-width:200px;font-size:14px"></div>
 <div id="sres" class="pn" style="display:none"></div><div class="bar" id="tabs"></div>
 <div class="bar"><label style="position:relative;overflow:hidden">📂 Load CSV / NSDL<input id="f" type="file" style="position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer"></label><button id="pb">📋 Paste CSV / NSDL</button></div>
 <div id="pw" style="display:none;margin-bottom:14px"><textarea id="ta" rows="5" style="width:100%;border:1px solid var(--mut);border-radius:8px;background:var(--card);color:var(--fg);padding:8px;font:12px monospace" placeholder="Paste flow.csv OR copied NSDL Fortnightly FPI page text here"></textarea><div class="bar" style="margin-top:8px"><button id="pgo">Load pasted data</button></div></div>
 <div class="note" id="note">Connecting live market feeds...</div>
 <section id="short" class="pn" style="display:none"></section><section id="sigp" class="pn" style="display:none"></section>
 <section id="rot" class="pn" style="display:none;overflow-x:auto"></section><section id="trend" class="pn" style="display:none"></section>
-<section id="sahil" class="pn" style="display:none"></section><section id="wlView" class="pn" style="display:none"></section>
+<section id="sahil" class="pn" style="display:none"></section><section id="setup" class="pn" style="display:none"></section>
+<section id="wlView" class="pn" style="display:none"></section>
 <div class="grid" id="mainGrid"><section class="out"><div class="hd">🔴 MONEY FLOWING OUT<small>investors selling</small></div><div id="out"></div></section>
 <section class="in"><div class="hd">🟢 MONEY FLOWING IN<small>investors buying</small></div><div id="in"></div></section></div>
 </div></main>
@@ -57,7 +58,7 @@ const fmt=n=>Math.abs(n||0).toLocaleString("en-IN");
 const capOf=v=>/micro/i.test(v||"")?"Micro":/mid/i.test(v||"")?"Mid":/small/i.test(v||"")?"Small":/large/i.test(v||"")?"Large":"";
 const ago=n=>n===""||n==null?"":+n===0?"today":+n===1?"1 bar ago":n+" bars ago";
 const canon=x=>{const n=(x||"").replace(/,/g,"").trim();return Object.keys(NSDL).find(k=>k.replace(/,/g,"")===n)||(x||"").trim()};
-function resolveSym(v){let s=(v||"").trim().toUpperCase().replace(/\.NS$/,"").replace(/\s+/g,"");if(!s)return"";if(s==="APAR"||s==="APARINDUSTRIES")return"APARINDS";const ex=rows.find(x=>x.Symbol.toUpperCase()===s);if(ex)return ex.Symbol;const pt=rows.find(x=>x.Symbol.toUpperCase().startsWith(s));return pt?pt.Symbol:s;}
+function resolveSym(v){let s=(v||"").trim().toUpperCase().replace(/\.NS$/,"").replace(/\s+/g,"");if(!s)return"";if(s==="APAR"||s==="APARINDUSTRIES")return"APARINDS";const ex=rows.find(x=>x.Symbol.toUpperCase()===s||x.Symbol.toUpperCase()===s+".BO");if(ex)return ex.Symbol;const pt=rows.find(x=>x.Symbol.toUpperCase().startsWith(s));return pt?pt.Symbol:s;}
 
 function splitCSV(l){const o=[];let c="",q=false;for(const ch of l){if(ch==='"')q=!q;else if(ch===","&&!q){o.push(c);c=""}else c+=ch}o.push(c);return o}
 function parseCSV(t){const L=t.replace(/^\uFEFF/,"").trim().split(/\r?\n/).filter(l=>l.trim());if(!L.length)return[];const h=splitCSV(L.shift()).map(x=>x.trim());return L.map(l=>{const c=splitCSV(l),o={};h.forEach((k,i)=>o[k]=c[i]?c[i].trim():"");return o;});}
@@ -78,7 +79,10 @@ function load(recs){
       DConfirmed:(r.DConfirmed||"").toUpperCase(),WConfirmed:(r.WConfirmed||"").toUpperCase(),
       DLine:parseFloat(r.DLine),DUpper:parseFloat(r.DUpper),DLower:parseFloat(r.DLower),
       SahilD:(r.SahilD||"").toUpperCase(),SahilDAgo:r.SahilDAgo!==""&&r.SahilDAgo!=null?+r.SahilDAgo:"",SahilD_BO:r.SahilD_BO||"",SahilD_TSL:r.SahilD_TSL||"",
-      SahilW:(r.SahilW||"").toUpperCase(),SahilWAgo:r.SahilWAgo!==""&&r.SahilWAgo!=null?+r.SahilWAgo:"",SahilW_BO:r.SahilW_BO||"",SahilW_TSL:r.SahilW_TSL||""
+      SahilW:(r.SahilW||"").toUpperCase(),SahilWAgo:r.SahilWAgo!==""&&r.SahilWAgo!=null?+r.SahilWAgo:"",SahilW_BO:r.SahilW_BO||"",SahilW_TSL:r.SahilW_TSL||"",
+      VCP:(r.VCP||"").toUpperCase(),VCP_Tight:r.VCP_Tight||"",
+      EMA100Cross:(r.EMA100Cross||"").toUpperCase(),EMA100Ago:r.EMA100Ago!==""&&r.EMA100Ago!=null?+r.EMA100Ago:"",VolRatio:parseFloat(r.VolRatio)||"",
+      PocketPivot:(r.PocketPivot||"").toUpperCase(),PP_EMA:r.PP_EMA||""
     };
     PERIODS.forEach(([p])=>o[p]=parseFloat(r[p]));
     if(/^NIFTY ?500$/i.test(o.Symbol))PERIODS.forEach(([p])=>bench[p]=o[p]);
@@ -105,6 +109,7 @@ const slTarget=r=>isNaN(r.DLine)?null:{sl:r.DLower,target:r.DUpper};
 const rsiStr=r=>(!isNaN(r.RSI_D)||!isNaN(r.RSI_W))?`RSI D:${isNaN(r.RSI_D)?"—":r.RSI_D} W:${isNaN(r.RSI_W)?"—":r.RSI_W}`:"";
 const delivStr=r=>r.DelivPct?`Deliv:${r.DelivPct}%${r.DelivHigh==="Y"?"🔥":""}`:"";
 const rsTag=r=>`${r.RSPos==="Y"?` <i class="sg b">RS+</i>`:""}${/rising/i.test(r.RSState)?` <i class="sg b">RS rising</i>`:""}`;
+const setupTags=r=>`${r.VCP==="Y"?` <i class="sg b">VCP ${esc(r.VCP_Tight)}</i>`:""}${r.EMA100Cross==="UP"?` <i class="sg b">EMA100↑ (${ago(r.EMA100Ago)})</i>`:""}${r.PocketPivot==="Y"?` <i class="sg b">Pocket Pivot (${esc(r.PP_EMA)})</i>`:""}`;
 function flowTag(r){
   if(!r)return"";
   const indRows=r.Industry&&r.Industry!=="Others"?rows.filter(x=>x.Industry===r.Industry&&!isNaN(x[period])):[];
@@ -127,7 +132,7 @@ function renderWatchlist(){
   const lines=syms.map(sym=>{
     const rec=w[sym],r=rows.find(x=>x.Symbol.toUpperCase()===sym.toUpperCase()),now=r?r.Price:"";
     const chg=(now&&rec.price)?((now-rec.price)/rec.price*100):null,meta=r?[rsiStr(r),delivStr(r)].filter(Boolean).join(" · "):"";
-    const badges=r?`<div style="margin-top:4px"><span class="sg ${r.Daily==="BUY"?"b":"s"}">Daily ${r.Daily}</span><span class="sg ${r.Weekly==="BUY"?"b":"s"}">Weekly ${r.Weekly}</span>${flowTag(r)}</div>`:"";
+    const badges=r?`<div style="margin-top:4px"><span class="sg ${r.Daily==="BUY"?"b":"s"}">Daily ${r.Daily}</span><span class="sg ${r.Weekly==="BUY"?"b":"s"}">Weekly ${r.Weekly}</span>${flowTag(r)}${setupTags(r)}</div>`:"";
     return`<div class="sr"><button data-wlrm="${esc(sym)}" style="float:right;border:none;background:none;color:var(--mut);font-size:16px">✕</button><b>${esc(sym)}</b> <i class="cp">${rec.status==="bought"?"Bought":"Watching"}</i>${r?` <span class="cp">RS:${r.RS_Rank}</span>${rsTag(r)}`:""}<small>${now?"₹"+now:""}${chg!==null?" ("+(chg>=0?"+":"")+chg.toFixed(1)+"%)":""}${meta?" · "+meta:""}</small>${badges}</div>`;
   }).join("");
   el.innerHTML=`<h3>⭐ My Watchlist</h3><div style="display:flex;gap:8px;margin:8px 0;max-width:360px"><input id="wlHomeInput" class="inp" type="text" placeholder="Symbol (e.g. APARINDS)..." style="flex:1;font-size:12px;text-transform:uppercase"><button id="wlHomeAddBtn" class="on">+ Add</button></div><div class="sl">${lines||"<small style='color:var(--mut)'>No stocks yet.</small>"}</div>`;
@@ -138,7 +143,7 @@ function renderWatchlistTab(){
   hideAll("wlView");const el=$("wlView"),w=wlGet(),syms=Object.keys(w);
   const cards=syms.map(sym=>{
     const rec=w[sym],r=rows.find(x=>x.Symbol.toUpperCase()===sym.toUpperCase()),now=r?r.Price:"",st=r?slTarget(r):null,meta=r?[rsiStr(r),delivStr(r)].filter(Boolean).join(" · "):"";
-    return`<div class="sr"><button data-wlrm="${esc(sym)}" style="float:right;border:none;background:none;color:var(--mut);font-size:18px">✕</button><b>${esc(sym)}</b> · ₹${now||"—"} ${r?`<span class="cp">RS:${r.RS_Rank}</span>${rsTag(r)}`:""}<div style="margin:6px 0"><span class="sg ${r&&r.Daily==="BUY"?"b":"s"}">Daily ${r?r.Daily:"—"}</span><span class="sg ${r&&r.Weekly==="BUY"?"b":"s"}">Weekly ${r?r.Weekly:"—"}</span>${flowTag(r)}</div>${meta?`<small>${meta}</small>`:""}${st?`<small>SL ~₹${st.sl} · Target ~₹${st.target}</small>`:""}</div>`;
+    return`<div class="sr"><button data-wlrm="${esc(sym)}" style="float:right;border:none;background:none;color:var(--mut);font-size:18px">✕</button><b>${esc(sym)}</b> · ₹${now||"—"} ${r?`<span class="cp">RS:${r.RS_Rank}</span>${rsTag(r)}`:""}<div style="margin:6px 0"><span class="sg ${r&&r.Daily==="BUY"?"b":"s"}">Daily ${r?r.Daily:"—"}</span><span class="sg ${r&&r.Weekly==="BUY"?"b":"s"}">Weekly ${r?r.Weekly:"—"}</span>${flowTag(r)}${r?setupTags(r):""}</div>${meta?`<small>${meta}</small>`:""}${st?`<small>SL ~₹${st.sl} · Target ~₹${st.target}</small>`:""}</div>`;
   }).join("");
   el.innerHTML=`<h3>⭐ My Watchlist</h3><div style="display:flex;gap:8px;margin:10px 0;max-width:400px"><input id="wlAddInput" class="inp" type="text" placeholder="Symbol..." style="flex:1;text-transform:uppercase"><button id="wlAddBtn" class="on">+ Add</button></div><div class="sl">${cards||"<small>Watchlist is empty.</small>"}</div>`;
   bindAdd("wlAddInput","wlAddBtn");$("tabs").innerHTML=bar(false);
@@ -151,7 +156,7 @@ function renderTop5(){
   const el=$("top5");if(!rows.some(x=>x.Daily)){el.style.display="none";renderWatchlist();return;}el.style.display="block";
   const secAvg={};rows.forEach(r=>{(secAvg[r.Industry]??=[]).push(r["1M"])});Object.keys(secAvg).forEach(k=>{const v=secAvg[k].filter(x=>!isNaN(x));secAvg[k]=v.length?avg(v):0;});
   const picks=rows.filter(r=>r.Daily==="BUY"&&r.DConfirmed==="Y"&&r.Weekly==="BUY"&&r.WConfirmed==="Y").map(r=>{const {score,reasons}=buyScore(r,secAvg[r.Industry]||0),st=slTarget(r);return{r,score,reasons,st};}).sort((a,b)=>b.score-a.score||b.r["1M"]-a.r["1M"]).slice(0,5);
-  el.innerHTML=`<h3>🎯 Today's Top 5 Picks — Daily+Weekly BUY</h3><div class="sl">${picks.length?picks.map((o,i)=>`<div class="sr"><span class="r" style="color:var(--gc)">${o.score}/10</span><b>${i+1}. ${esc(o.r.Symbol)}</b> <span class="cp">RS:${o.r.RS_Rank}</span>${rsTag(o.r)}<small>${esc(o.r.Industry)} · 1M ${o.r["1M"]>=0?"+":""}${o.r["1M"].toFixed(1)}% · ${rsiStr(o.r)} · ${delivStr(o.r)}</small><small>${o.reasons.join(" · ")}</small>${o.st?`<small>SL ~₹${o.st.sl} · Target ~₹${o.st.target}</small>`:""}<div class="bar" style="margin:4px 0 0">${watchBtns(o.r.Symbol,o.r.Price)}</div></div>`).join(""):"<small>No confirmed Daily+Weekly BUY stocks right now.</small>"}</div>`;
+  el.innerHTML=`<h3>🎯 Today's Top 5 Picks — Daily+Weekly BUY</h3><div class="sl">${picks.length?picks.map((o,i)=>`<div class="sr"><span class="r" style="color:var(--gc)">${o.score}/10</span><b>${i+1}. ${esc(o.r.Symbol)}</b> <span class="cp">RS:${o.r.RS_Rank}</span>${rsTag(o.r)}${setupTags(o.r)}<small>${esc(o.r.Industry)} · 1M ${o.r["1M"]>=0?"+":""}${o.r["1M"].toFixed(1)}% · ${rsiStr(o.r)} · ${delivStr(o.r)}</small><small>${o.reasons.join(" · ")}</small>${o.st?`<small>SL ~₹${o.st.sl} · Target ~₹${o.st.target}</small>`:""}<div class="bar" style="margin:4px 0 0">${watchBtns(o.r.Symbol,o.r.Price)}</div></div>`).join(""):"<small>No confirmed Daily+Weekly BUY stocks right now.</small>"}</div>`;
   renderWatchlist();
 }
 
@@ -159,14 +164,14 @@ const sigOK=x=>sig==="All"||(sig==="D"&&x.Daily==="BUY")||(sig==="W"&&x.Weekly==
 const chip=(t,v,f)=>v?`<i class="sg ${v==="BUY"?"b":"s"}">${t} ${v}${f?" ★":""}</i>`:"";
 
 function card(i,name,stocks,inflow){
-    const m=avg(stocks.map(s=>s[period])),b=bench[period]||0,rel=m-b,beat=stocks.filter(s=>s[period]>b).length,top=stocks.filter(sigOK).sort((a,c)=>inflow?c[period]-a[period]:a[period]-c[period]);
+  const m=avg(stocks.map(s=>s[period])),b=bench[period]||0,rel=m-b,beat=stocks.filter(s=>s[period]>b).length,top=stocks.filter(sigOK).sort((a,c)=>inflow?c[period]-a[period]:a[period]-c[period]);
   return`<details><summary><span class="rk">${i}</span><span class="nm"><b>${esc(name)}</b><span>${stocks.length} stocks · ${beat} beat Nifty 500</span>${FPI[name]?`<span>FPI ₹${fmt(FPI[name])} Cr</span>`:""}</span><span class="rt"><b>${m>=0?"+":""}${m.toFixed(1)}%</b><span>${rel>=0?"▲ OUT":"▼ UNDER"} Nifty 500 by ${Math.abs(rel).toFixed(1)}%</span></span></summary><div class="st"><h4>${top.length} OF ${stocks.length} STOCKS</h4><div class="sc">${top.map(s=>`<div><span>${esc(s.Symbol)} <span class="cp">RS:${s.RS_Rank}</span>${rsTag(s)} <span class="cp">${rsiStr(s)}</span> <span class="cp">${delivStr(s)}</span><br>${chip("D",s.Daily,s.DFresh)}${chip("W",s.Weekly,s.WFresh)}</span><b>${s[period]>=0?"+":""}${s[period].toFixed(1)}%</b></div>`).join("")}</div></div></details>`;
 }
 
 function cardF(i,name,flow,auc,inflow){return`<details><summary><span class="rk">${i}</span><span class="nm"><b>${esc(name)}</b><span>FPI ₹${fmt(auc)} Cr</span></span><span class="rt"><b>${flow>=0?"+":"−"}₹${fmt(flow)} Cr</b><span>${auc>0?(flow/auc*100).toFixed(2):"0"}%</span></span></summary><div class="st"><h4>NSDL NET FPI EQUITY FLOW · ${NSDL_DATE}</h4><div><span>${inflow?"Net bought":"Net sold"}</span><b>₹${fmt(flow)} Cr</b></div><div><span>Holdings</span><b>₹${fmt(auc)} Cr</b></div></div></details>`;}
 
 function applyNsdlPaste(txt,manualDate){
-  const rawClean=txt.replace(/=\r?\n/g,"").replace(/=3D/g,"=").replace(/<[^>]+>/g," ").replace(/&amp;/g,"&");
+    const rawClean=txt.replace(/=\r?\n/g,"").replace(/=3D/g,"=").replace(/<[^>]+>/g," ").replace(/&amp;/g,"&");
   const mHdr=[...rawClean.matchAll(/Net Investment\s+([A-Za-z]+\s+\d{1,2}\s*[–-]\s*\d{1,2},?\s+20\d\d)/gi)];
   const dt=(manualDate&&manualDate.trim())?manualDate.trim():(mHdr.length?mHdr[mHdr.length-1][1]:"1–15 Nov 2026");
   const flat=rawClean.replace(/—/g," 0 ").replace(/–/g,"-").replace(/−/g,"-").replace(/\s+/g," ").replace(/,/g,"").replace(/₹/g,"").replace(/Cr/g,"");
@@ -215,7 +220,7 @@ function renderF(){
 }
 
 function bar(showP){
-  return`<button class="${mode==="price"?"on":""}" data-m="price">Price return</button><button class="${mode==="fpi"?"on":""}" data-m="fpi">FPI net flow (NSDL)</button><button class="${mode==="rotation"?"on":""}" data-m="rotation">Sector Rotation</button><button class="${mode==="trend"?"on":""}" data-m="trend">Trend Scanner</button><button class="${mode==="sahil"?"on":""}" data-m="sahil">Breakout Scanner</button><button class="${mode==="watchlist"?"on":""}" data-m="watchlist">⭐ Watchlist</button>`+(showP?PERIODS.map(([p,l])=>`<button class="${p===period?"on":""}" data-p="${p}">${l}</button>`).join(""):"")+(showP?["All",...CAPS].map(c=>`<button class="${c===cap?"on":""}" data-c="${c}">${c==="All"?"All caps":c+" cap"}</button>`).join(""):"")+(showP?[["All","All signals"],["D","Daily BUY"],["W","Weekly BUY"],["DW","Daily+Weekly BUY"],["DS","Daily SELL"],["WS","Weekly SELL"],["DWS","Daily+Weekly SELL"]].map(([k,l])=>`<button class="${k===sig?"on":""}" data-s="${k}">${l}</button>`).join(""):"")+`<button class="${view==="top"?"on":""}" data-v="top">Top 5 sectors</button><button class="${view==="all"?"on":""}" data-v="all">All sectors</button>`;
+  return`<button class="${mode==="price"?"on":""}" data-m="price">Price return</button><button class="${mode==="fpi"?"on":""}" data-m="fpi">FPI net flow (NSDL)</button><button class="${mode==="rotation"?"on":""}" data-m="rotation">Sector Rotation</button><button class="${mode==="trend"?"on":""}" data-m="trend">Trend Scanner</button><button class="${mode==="sahil"?"on":""}" data-m="sahil">Breakout Scanner</button><button class="${mode==="setup"?"on":""}" data-m="setup">⚡ Setup Scanner</button><button class="${mode==="watchlist"?"on":""}" data-m="watchlist">⭐ Watchlist</button>`+(showP?PERIODS.map(([p,l])=>`<button class="${p===period?"on":""}" data-p="${p}">${l}</button>`).join(""):"")+(showP?["All",...CAPS].map(c=>`<button class="${c===cap?"on":""}" data-c="${c}">${c==="All"?"All caps":c+" cap"}</button>`).join(""):"")+(showP?[["All","All signals"],["D","Daily BUY"],["W","Weekly BUY"],["DW","Daily+Weekly BUY"],["DS","Daily SELL"],["WS","Weekly SELL"],["DWS","Daily+Weekly SELL"]].map(([k,l])=>`<button class="${k===sig?"on":""}" data-s="${k}">${l}</button>`).join(""):"")+`<button class="${view==="top"?"on":""}" data-v="top">Top 5 sectors</button><button class="${view==="all"?"on":""}" data-v="all">All sectors</button>`;
 }
 
 let sm="BUY",mkrTf="D",mkrFresh=true,so=false;
@@ -247,15 +252,15 @@ function renderShort(all){
 function doSearch(){
   const q=$("sq").value.trim().toLowerCase(),el=$("sres");if(!q){el.style.display="none";return;}el.style.display="block";
   const bySym=rows.filter(r=>r.Symbol.toLowerCase().includes(q)||(r.Industry||"").toLowerCase().includes(q));
-  el.innerHTML=`<h3>Search "${esc(q)}"</h3><div class="sl">${bySym.slice(0,25).map(r=>{const st=slTarget(r);return`<div class="sr"><b>${esc(r.Symbol)}</b> <span class="cp">RS:${r.RS_Rank}</span>${rsTag(r)} <span class="cp">${rsiStr(r)}</span> <span class="cp">${delivStr(r)}</span> <small>₹${r.Price||"—"} · ${esc(r.Industry)}</small><small>Daily: ${r.Daily} (${ago(r.DTurnAgo)}) · Weekly: ${r.Weekly} (${ago(r.WTurnAgo)}) · EMA20: ${r.EMA20||"—"} · EMA50: ${r.EMA50||"—"}</small>${st?`<small>SL: ₹${st.sl} · Target: ₹${st.target}</small>`:""}<div class="bar" style="margin:4px 0 0">${watchBtns(r.Symbol,r.Price)}</div></div>`;}).join("")||"<small>No match found.</small>"}</div>`;
+  el.innerHTML=`<h3>Search "${esc(q)}" (${bySym.length} matches)</h3><div class="sl">${bySym.slice(0,30).map(r=>{const st=slTarget(r);return`<div class="sr"><b>${esc(r.Symbol)}</b> <span class="cp">RS:${r.RS_Rank}</span>${rsTag(r)}${setupTags(r)} <span class="cp">${rsiStr(r)}</span> <span class="cp">${delivStr(r)}</span> <small>₹${r.Price||"—"} · ${esc(r.Industry)}${r.VolRatio?" · Vol:"+r.VolRatio+"x":""}</small><small>Daily: ${r.Daily} (${ago(r.DTurnAgo)}) · Weekly: ${r.Weekly} (${ago(r.WTurnAgo)}) · EMA20: ${r.EMA20||"—"} · EMA50: ${r.EMA50||"—"} · EMA100: ${r.EMA100||"—"}</small>${st?`<small>SL: ₹${st.sl} · Target: ₹${st.target}</small>`:""}<div class="bar" style="margin:4px 0 0">${watchBtns(r.Symbol,r.Price)}</div></div>`;}).join("")||"<small>No match found.</small>"}</div>`;
 }
 $("sq").oninput=doSearch;
 
-function hideAll(except){["short","sigp","rot","trend","sahil","wlView","mainGrid"].forEach(id=>{const e=$(id);if(e)e.style.display=(id==="mainGrid"?(except==="grid"?"grid":"none"):(id===except?"block":"none"));});}
+function hideAll(except){["short","sigp","rot","trend","sahil","setup","wlView","mainGrid"].forEach(id=>{const e=$(id);if(e)e.style.display=(id==="mainGrid"?(except==="grid"?"grid":"none"):(id===except?"block":"none"));});}
 const streakOf=hist=>{if(!hist||!hist.length)return"";const sign=hist[hist.length-1]>=0;let n=0;for(let i=hist.length-1;i>=0;i--){if((hist[i]>=0)===sign)n++;else break;}return n>=2?`${n}x ${sign?"BUY":"SELL"}`:"";};
 
 function renderRotation(){
-  hideAll("rot");const el=$("rot"),G={};rows.forEach(r=>{if(!isNaN(r["1M"]))(G[r.Industry]??=[]).push(r);});
+  hideAll("rot");const el=$("rot"),G={};rows.forEach(r=>{if(!isNaN(r["1M"])&&r.Industry!=="Others")(G[r.Industry]??=[]).push(r);});
   const rowsHtml=Object.entries(G).filter(([,v])=>v.length>=2).map(([n,v])=>{const m1=avg(v.map(x=>x["1M"])),m3=avg(v.map(x=>x["3M"])),vs3=m3-(bench["3M"]||0),sig=(m1>(bench["1M"]||0)&&m3>(bench["3M"]||0))?["Leading","gc"]:(m1>(bench["1M"]||0))?["Improving","gc"]:["Lagging","rc"],upPct=v.filter(x=>x.Daily==="BUY").length/v.length*100,streak=streakOf(NSDL_HISTORY[n]);return{n,vs3,sig,upPct,streak};}).sort((a,b)=>b.vs3-a.vs3);
   el.innerHTML=`<h3>Sector Rotation vs Nifty 500</h3><div style="overflow-x:auto"><table><tr><th>Sector</th><th>VS NIFTY (3M)</th><th>SIGNAL</th><th>UPTREND %</th><th>FPI STREAK</th></tr>${rowsHtml.map(r=>`<tr><td><b>${esc(r.n)}</b></td><td style="color:var(--${r.vs3>=0?"gc":"rc"})">${r.vs3>=0?"+":""}${r.vs3.toFixed(1)}%</td><td><i class="sg ${r.sig[1]==="gc"?"b":"s"}">${r.sig[0]}</i></td><td>${r.upPct.toFixed(0)}%</td><td style="font-weight:700;color:var(--${r.streak.includes("BUY")?"gc":r.streak.includes("SELL")?"rc":"fg"})">${r.streak||"—"}</td></tr>`).join("")}</table></div>`;
   $("tabs").innerHTML=bar(false);
@@ -277,7 +282,7 @@ function renderTrend(){
   el.innerHTML=`<h3>Trend Scanner (${list.length} stocks)</h3>
   <div class="bar">${["All",...CAPS].map(c=>`<button class="${c===tcap?"on":""}" data-tc="${c}">${c}</button>`).join("")}</div>
   <div class="bar">${[["All","All"],["RS80","RS ≥ 80"],["Rising","RS Rising"],["RS+","RS+"],["RSI60","RSI D&W ≥ 60"],["Deliv","High Deliv"]].map(([k,l])=>`<button class="${trs===k?"on":""}" data-trs="${k}">${l}</button>`).join("")}</div>
-  <div style="overflow-x:auto"><table><tr><th>Stock</th><th>RS</th><th>Sector</th><th>Price</th><th>Daily</th><th>Weekly</th><th>20d</th><th>50d</th><th>RSI (D/W)</th><th>Deliv %</th></tr>${list.slice(0,60).map(r=>`<tr><td><b>${esc(r.Symbol)}</b>${rsTag(r)}</td><td style="font-weight:700;color:var(--${r.RS_Rank>=80?"gc":r.RS_Rank<50?"rc":"fg"})">${r.RS_Rank}</td><td>${esc(r.Industry)}</td><td>₹${r.Price}</td><td><i class="sg ${r.Daily==="BUY"?"b":"s"}">${r.Daily}</i></td><td><i class="sg ${r.Weekly==="BUY"?"b":"s"}">${r.Weekly}</i></td><td>${cell(r.EMA20)}</td><td>${cell(r.EMA50)}</td><td>${isNaN(r.RSI_D)?"—":r.RSI_D} / ${isNaN(r.RSI_W)?"—":r.RSI_W}</td><td>${r.DelivPct?r.DelivPct+"%":"—"}</td></tr>`).join("")}</table></div>`;
+  <div style="overflow-x:auto"><table><tr><th>Stock</th><th>RS</th><th>Sector</th><th>Price</th><th>Daily</th><th>Weekly</th><th>20d</th><th>50d</th><th>RSI (D/W)</th><th>Deliv %</th></tr>${list.slice(0,80).map(r=>`<tr><td><b>${esc(r.Symbol)}</b>${rsTag(r)}</td><td style="font-weight:700;color:var(--${r.RS_Rank>=80?"gc":r.RS_Rank<50?"rc":"fg"})">${r.RS_Rank}</td><td>${esc(r.Industry)}</td><td>₹${r.Price}</td><td><i class="sg ${r.Daily==="BUY"?"b":"s"}">${r.Daily}</i></td><td><i class="sg ${r.Weekly==="BUY"?"b":"s"}">${r.Weekly}</i></td><td>${cell(r.EMA20)}</td><td>${cell(r.EMA50)}</td><td>${isNaN(r.RSI_D)?"—":r.RSI_D} / ${isNaN(r.RSI_W)?"—":r.RSI_W}</td><td>${r.DelivPct?r.DelivPct+"%":"—"}</td></tr>`).join("")}</table></div>`;
   $("tabs").innerHTML=bar(false);
 }
 $("trend").onclick=e=>{const d=e.target.dataset;if(d.tc){tcap=d.tc;renderTrend()}else if(d.trs){trs=d.trs;renderTrend()}};
@@ -294,9 +299,29 @@ function renderSahil(){
 }
 $("sahil").onclick=e=>{const d=e.target.dataset;if(d.stf){sahilTf=d.stf;renderSahil()}else if(d.sfr!==undefined){sahilFresh=d.sfr==="1";renderSahil()}};
 
+let setupType="VCP",setupCap="All";
+function renderSetup(){
+  hideAll("setup");const el=$("setup");
+  let list=rows.filter(r=>r.Price&&(setupCap==="All"||r.Cap===setupCap));
+  if(setupType==="VCP")list=list.filter(r=>r.VCP==="Y").sort((a,b)=>(b.RS_Rank||50)-(a.RS_Rank||50));
+  else if(setupType==="E100")list=list.filter(r=>r.EMA100Cross==="UP"&&!isNaN(r.RSI_D)&&r.RSI_D>50).sort((a,b)=>(a.EMA100Ago-b.EMA100Ago)||((b.VolRatio||0)-(a.VolRatio||0)));
+  else if(setupType==="PP")list=list.filter(r=>r.PocketPivot==="Y").sort((a,b)=>((b.VolRatio||0)-(a.VolRatio||0))||((b.RS_Rank||50)-(a.RS_Rank||50)));
+  const titleMap={VCP:"🔥 VCP Squeeze (Tight Consolidation)",E100:"📈 Cross Above 100 EMA + High Vol + RSI > 50",PP:"🚀 Pocket Pivot (20 / 50 EMA Breakout)"};
+  el.innerHTML=`<h3>${titleMap[setupType]} — ${list.length} stocks</h3>
+  <div class="bar"><button class="${setupType==="VCP"?"on":""}" data-sut="VCP">🔥 VCP</button><button class="${setupType==="E100"?"on":""}" data-sut="E100">📈 EMA 100 Cross + Vol + RSI>50</button><button class="${setupType==="PP"?"on":""}" data-sut="PP">🚀 Pocket Pivot (20/50 EMA)</button></div>
+  <div class="bar">${["All",...CAPS].map(c=>`<button class="${c===setupCap?"on":""}" data-suc="${c}">${c==="All"?"All caps":c}</button>`).join("")}</div>
+  <div class="sl">${list.slice(0,100).map(r=>{
+    const badge=setupType==="VCP"?`<i class="sg b">Box ${esc(r.VCP_Tight)}</i>`:setupType==="E100"?`<i class="sg b">${ago(r.EMA100Ago)} · ${r.VolRatio}x Vol</i>`:`<i class="sg b">${esc(r.PP_EMA)} · ${r.VolRatio}x Vol</i>`;
+    const st=slTarget(r);
+    return`<div class="sr"><span class="r" style="color:var(--${r["1M"]>=0?"gc":"rc"})">${r["1M"]>=0?"+":""}${r["1M"].toFixed(1)}%</span><b>${esc(r.Symbol)}</b> ${badge} <span class="cp">RS:${r.RS_Rank}</span>${rsTag(r)}<small>${esc(r.Industry)} · ₹${r.Price} · ${rsiStr(r)} · ${delivStr(r)}</small><small>Daily: ${r.Daily} · Weekly: ${r.Weekly}${st?" · SL ~₹"+st.sl+" · Target ~₹"+st.target:""}</small><div class="bar" style="margin:4px 0 0">${watchBtns(r.Symbol,r.Price)}</div></div>`;
+  }).join("")||"<small>No stocks matching this setup right now.</small>"}</div>`;
+  $("tabs").innerHTML=bar(false);
+}
+$("setup").onclick=e=>{const d=e.target.dataset;if(d.sut){setupType=d.sut;renderSetup()}else if(d.suc){setupCap=d.suc;renderSetup()}};
+
 function render(){
-  if(mode==="rotation")return renderRotation();if(mode==="trend")return renderTrend();if(mode==="sahil")return renderSahil();if(mode==="watchlist")return renderWatchlistTab();if(mode==="fpi")return renderF();
-  hideAll("grid");const g={};rows.forEach(r=>{if((cap==="All"||r.Cap===cap)&&!isNaN(r[period]))(g[r.Industry]??=[]).push(r);});
+  if(mode==="rotation")return renderRotation();if(mode==="trend")return renderTrend();if(mode==="sahil")return renderSahil();if(mode==="setup")return renderSetup();if(mode==="watchlist")return renderWatchlistTab();if(mode==="fpi")return renderF();
+  hideAll("grid");const g={};rows.forEach(r=>{if((cap==="All"||r.Cap===cap)&&!isNaN(r[period])&&r.Industry!=="Others")(g[r.Industry]??=[]).push(r);});
   const secs=Object.entries(g).filter(([,v])=>v.length>=(cap==="All"?3:2)).map(([n,v])=>[n,v,avg(v.map(x=>x[period]))]).sort((a,b)=>a[2]-b[2]);
   const all=view==="all",neg=secs.filter(x=>x[2]<0),pos=secs.filter(x=>x[2]>=0).reverse(),O=all?neg:secs.slice(0,5),I=all?pos:secs.slice(-5).reverse();
   $("out").innerHTML=O.map(([n,v],i)=>card(i+1,n,v,false)).join("")||"<div class='note'>None</div>";
@@ -320,3 +345,4 @@ try{renderWatchlist();render();}catch(e){$("sub").textContent="Ready";$("tabs").
 fetch("nsdl.json?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.json():Promise.reject()).then(j=>{let hp=false;try{const sv=JSON.parse(localStorage.getItem("cfm_nsdl_v1")||"null");if(sv&&sv.source==="paste")hp=true;}catch(e){}if(hp)return;if(j.data)NSDL=j.data;if(j.date)NSDL_DATE=j.date;if(j.history)NSDL_HISTORY=j.history;FPI=Object.fromEntries(Object.entries(NSDL).map(([k,v])=>[k,v[1]]));render();}).catch(()=>{});
 fetch("flow.csv?t="+Date.now(),{cache:"no-store"}).then(r=>r.ok?r.text():Promise.reject()).then(t=>{useCSV(t,"flow.csv");note("Live data · updated automatically after market close");}).catch(()=>{note("Could not load flow.csv");});
 </script></body></html>
+  
