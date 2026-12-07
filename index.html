@@ -327,7 +327,7 @@ function render(){
   const all=view==="all",neg=secs.filter(x=>x[2]<0),pos=secs.filter(x=>x[2]>=0).reverse(),O=all?neg:secs.slice(0,5),I=all?pos:secs.slice(-5).reverse();
   $("out").innerHTML=O.map(([n,v],i)=>card(i+1,n,v,false)).join("")||"<div class='note'>None</div>";
   $("in").innerHTML=I.map(([n,v],i)=>card(i+1,n,v,true)).join("")||"<div class='note'>None</div>";
-  renderShort(Object.values(g).flat());renderSig(Object.values(g).flat(),new Set(I.map(x=>x[0])),new Set(O.map(x=>x[0])));
+  renderSig(capRows);renderSig(Object.values(g).flat(),new Set(I.map(x=>x[0])),new Set(O.map(x=>x[0])));
   const b=bench[period]||0;$("sub").textContent=`${PERIODS.find(p=>p[0]===period)[1]} · Nifty 500 ${b>=0?"+":""}${b.toFixed(1)}% · money moved OUT (left) and INTO (right)`;
   $("tabs").innerHTML=bar(true);
 }
