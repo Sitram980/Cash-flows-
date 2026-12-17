@@ -2,7 +2,7 @@ name: Daily Stock Screener & Flow Update
 
 on:
   schedule:
-    # સોમવાર થી શુક્રવાર સાંજે 4:00 PM IST (10:30 UTC)
+    # સોમવાર થી શુક્રવાર સાંજે 8:00 PM IST (14:30 UTC)
     - cron: '30 14 * * 1-5'
   workflow_dispatch:
 
